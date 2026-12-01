@@ -200,7 +200,7 @@ export default function MemberPage() {
       </div>
 
       {/* Search & Filter */}
-      <div className="px-4 mt-4 space-y-3">
+      <div className="px-4 mt-4 space-y-3 animate-slide-up">
         <div className="relative">
           <Search
             size={18}

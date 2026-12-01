@@ -180,8 +180,8 @@ export default function PaymentFlow({
 
   if (step === "done") {
     return (
-      <div className="min-h-screen pb-24 flex flex-col items-center justify-center px-6">
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-8 w-full text-center">
+      <div className="min-h-screen pb-24 flex flex-col items-center justify-center px-6 animate-fade-in">
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-7 w-full text-center animate-scale-in">
           <div className="w-20 h-20 mx-auto rounded-full bg-emerald-100 flex items-center justify-center mb-4">
             <CheckCircle2 size={44} className="text-emerald-600" />
           </div>
@@ -266,7 +266,7 @@ export default function PaymentFlow({
         )}
       </div>
 
-      <div className="px-4 py-4 space-y-4">
+      <div key={step} className="px-4 py-4 space-y-4 animate-slide-up">
         {/* STEP 1: SELECT ROUNDS */}
         {step === "select" && (
           <>

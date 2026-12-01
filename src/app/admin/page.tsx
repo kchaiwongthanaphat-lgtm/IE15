@@ -507,7 +507,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <div className="px-4 py-4 space-y-4">
+      <div key={activeTab} className="px-4 py-4 space-y-4 animate-slide-up">
         {errorToast && (
           <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3.5 py-2.5 rounded-2xl flex items-center gap-2">
             <AlertTriangle size={15} /> {errorToast}
@@ -726,6 +726,7 @@ export default function AdminPage() {
 
             {/* Panel 1: Create Round */}
             {openRoundPanel === "create" && (
+              <div className="animate-slide-up">
               <Card className="border-indigo-200 bg-indigo-50/20">
                 <div className="text-sm font-bold text-slate-800 mb-3">
                   ➕ สร้างรอบเก็บเงินใหม่
@@ -816,10 +817,12 @@ export default function AdminPage() {
                   </button>
                 </div>
               </Card>
+              </div>
             )}
 
             {/* Panel 2: Cash Payment */}
             {openRoundPanel === "cash" && (
+              <div className="animate-slide-up">
               <Card className="border-emerald-200 bg-emerald-50/20">
                 <div className="text-sm font-bold text-slate-800 mb-3">
                   💵 บันทึกเพื่อนจ่ายเงินสด
@@ -850,7 +853,7 @@ export default function AdminPage() {
                     </label>
                     <input
                       type="text"
-                      placeholder="เช่น 23 หรือ เมเบิ้ล"
+                      placeholder="พิมพ์เลขที่, ชื่อจริง หรือชื่อเล่น"
                       value={cashStudentSearch}
                       onChange={(e) => setCashStudentSearch(e.target.value)}
                       className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
@@ -899,6 +902,7 @@ export default function AdminPage() {
                   )}
                 </div>
               </Card>
+              </div>
             )}
 
             {/* Section Title */}
@@ -1095,6 +1099,7 @@ export default function AdminPage() {
             )}
 
             {showAddMember && (
+              <div className="animate-slide-up">
               <Card>
                 <div className="text-sm font-bold text-slate-800 mb-3">เพิ่มรายชื่อนักเรียน</div>
                 <div className="space-y-2.5">
@@ -1170,6 +1175,7 @@ export default function AdminPage() {
                   </button>
                 </div>
               </Card>
+              </div>
             )}
 
             <Card>
@@ -1618,13 +1624,13 @@ export default function AdminPage() {
 
       {viewSlip && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
           onClick={() => setViewSlip(null)}
         >
           <img
             src={viewSlip}
             alt="สลิป"
-            className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-xl"
+            className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-xl animate-scale-in"
           />
         </div>
       )}

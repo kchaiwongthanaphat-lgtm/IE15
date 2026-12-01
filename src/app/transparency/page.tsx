@@ -241,7 +241,7 @@ export default function TransparencyPage() {
         </div>
       </div>
 
-      <div className="px-4 py-4 space-y-4">
+      <div className="px-4 py-4 space-y-4 animate-slide-up">
         {syncError && (
           <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5 flex items-center justify-between gap-2 text-xs text-rose-700">
             <span>{syncError}</span>
@@ -634,13 +634,13 @@ export default function TransparencyPage() {
 
         {viewingReceipt && (
           <div
-            className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
             onClick={() => setViewingReceipt(null)}
           >
             <img
               src={viewingReceipt}
               alt="ใบเสร็จ"
-              className="max-w-full max-h-[80vh] object-contain rounded-2xl shadow-xl"
+              className="max-w-full max-h-[80vh] object-contain rounded-2xl shadow-xl animate-scale-in"
             />
           </div>
         )}

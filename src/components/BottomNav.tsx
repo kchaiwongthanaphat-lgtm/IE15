@@ -26,7 +26,7 @@ export default function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex flex-col items-center justify-center gap-0.5 flex-1 py-1.5 rounded-2xl transition-all ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 flex-1 py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${
                 isActive
                   ? "text-indigo-600"
                   : "text-slate-400 hover:text-slate-600"

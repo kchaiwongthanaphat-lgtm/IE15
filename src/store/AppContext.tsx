@@ -273,6 +273,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch {
           /* noop */
         }
+      } else {
+        setSyncError(`โหลดรูปสลิปไม่สำเร็จ: ${error.message}`);
       }
       return;
     }
