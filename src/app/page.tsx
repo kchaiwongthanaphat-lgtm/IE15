@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Clock,
   AlertCircle,
-  Loader2,
   RefreshCw,
 } from "lucide-react";
 import PaymentFlow from "@/components/PaymentFlow";
@@ -142,7 +141,22 @@ export default function MemberPage() {
         </div>
 
         {/* Active Round Summary Card */}
-        {primaryOpenRound && primaryStats ? (
+        {isLoading ? (
+          <div className="bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-3.5 animate-pulse space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="h-3 w-24 bg-white/25 rounded-full" />
+              <div className="h-5 w-16 bg-white/30 rounded-full" />
+            </div>
+            <div className="h-5 w-40 bg-white/30 rounded-lg" />
+            <div className="space-y-1.5 pt-1">
+              <div className="flex justify-between">
+                <div className="h-2.5 w-32 bg-white/20 rounded-full" />
+                <div className="h-2.5 w-8 bg-white/25 rounded-full" />
+              </div>
+              <div className="h-1.5 w-full bg-white/20 rounded-full" />
+            </div>
+          </div>
+        ) : primaryOpenRound && primaryStats ? (
           <div className="bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-3.5">
             <div className="flex items-center justify-between mb-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-100">
@@ -261,9 +275,20 @@ export default function MemberPage() {
         )}
 
         {isLoading ? (
-          <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-12 px-4">
-            <Loader2 size={28} className="mx-auto text-indigo-500 animate-spin mb-2" />
-            <p className="text-sm font-medium text-slate-600">กำลังโหลดข้อมูลห้อง...</p>
+          <div className="space-y-2" aria-label="กำลังโหลดรายชื่อ">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white border border-slate-200/80 rounded-2xl p-3 flex items-center gap-3 animate-pulse"
+              >
+                <div className="w-10 h-10 rounded-xl bg-slate-200/80 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-3/5 bg-slate-200/80 rounded-full" />
+                  <div className="h-2.5 w-2/5 bg-slate-100 rounded-full" />
+                </div>
+                <div className="h-6 w-16 bg-slate-200/70 rounded-full shrink-0" />
+              </div>
+            ))}
           </div>
         ) : filteredStudents.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-10 px-4">

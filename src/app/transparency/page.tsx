@@ -24,11 +24,22 @@ import {
   Search,
   X,
   RefreshCw,
-  Loader2,
   ArrowUpRight,
   Clock,
   FileSpreadsheet,
+  BarChart3,
 } from "lucide-react";
+
+function formatShortThaiMonth(ym: string): string {
+  const [yStr, mStr] = ym.split("-");
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(y) || isNaN(m)) return ym;
+  return new Date(y, m - 1, 1).toLocaleDateString("th-TH", {
+    month: "short",
+    year: "2-digit",
+  });
+}
 
 export default function TransparencyPage() {
   const router = useRouter();
@@ -64,6 +75,7 @@ export default function TransparencyPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [selectedExportMonth, setSelectedExportMonth] = useState<string>("");
+  const [selectedChartMonth, setSelectedChartMonth] = useState<string>("");
 
   const availableMonths = useMemo(
     () =>
@@ -173,6 +185,62 @@ export default function TransparencyPage() {
       .filter((x) => x.student);
   }, [payments, students, rounds]);
 
+  const monthlyChartData = useMemo(() => {
+    const monthsAsc = [...availableMonths].sort((a, b) => a.localeCompare(b)).slice(-6);
+    return monthsAsc.map((ym) => {
+      const roundIncome = rounds
+        .filter((r) => !r.isHistorical && r.dueDate?.startsWith(ym))
+        .reduce((sum, r) => {
+          const paidCount = students.filter(
+            (s) =>
+              s.isActive &&
+              payments.some(
+                (p) => p.studentId === s.id && p.roundIds.includes(r.id) && p.status === "approved"
+              )
+          ).length;
+          return sum + paidCount * r.amount;
+        }, 0);
+
+      const ledgerIncome = historicalLedger
+        .filter((h) => h.date?.startsWith(ym))
+        .reduce((sum, h) => sum + h.income, 0);
+
+      const expAmount = expenses
+        .filter((e) => e.expenseDate?.startsWith(ym))
+        .reduce((sum, e) => sum + e.amount, 0);
+
+      const ledgerExpense = historicalLedger
+        .filter((h) => h.date?.startsWith(ym))
+        .reduce((sum, h) => sum + h.expense, 0);
+
+      const income = roundIncome + ledgerIncome;
+      const expense = expAmount + ledgerExpense;
+      return {
+        ym,
+        label: formatShortThaiMonth(ym),
+        fullLabel: formatThaiMonthLabel(ym),
+        income,
+        expense,
+        net: income - expense,
+      };
+    });
+  }, [availableMonths, rounds, students, payments, expenses, historicalLedger]);
+
+  const chartMaxVal = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...monthlyChartData.map((d) => Math.max(d.income, d.expense))
+      ),
+    [monthlyChartData]
+  );
+
+  const hasAnyChartMoney = monthlyChartData.some((d) => d.income > 0 || d.expense > 0);
+  const activeChartMonth =
+    monthlyChartData.find((d) => d.ym === selectedChartMonth) ??
+    monthlyChartData[monthlyChartData.length - 1] ??
+    null;
+
   return (
     <div className="min-h-screen pb-24">
       {/* Hero Balance Card */}
@@ -210,7 +278,7 @@ export default function TransparencyPage() {
           </div>
           <div className="text-3xl font-bold tracking-tight">
             {isLoading ? (
-              <span className="text-lg font-medium text-indigo-100">กำลังโหลดยอด...</span>
+              <div className="h-9 w-36 bg-white/25 rounded-xl animate-pulse my-0.5" />
             ) : (
               <>
                 {formatCurrency(totalBalance)} <span className="text-lg font-medium">บาท</span>
@@ -225,7 +293,11 @@ export default function TransparencyPage() {
               </div>
               <div>
                 <div className="text-[10px] text-indigo-100">รายรับรวม</div>
-                <div className="text-sm font-bold text-white">+{formatCurrency(totalIncome)} ฿</div>
+                {isLoading ? (
+                  <div className="h-4 w-16 bg-white/25 rounded-full animate-pulse mt-1" />
+                ) : (
+                  <div className="text-sm font-bold text-white">+{formatCurrency(totalIncome)} ฿</div>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -234,7 +306,11 @@ export default function TransparencyPage() {
               </div>
               <div>
                 <div className="text-[10px] text-indigo-100">รายจ่ายรวม</div>
-                <div className="text-sm font-bold text-white">-{formatCurrency(totalExpense)} ฿</div>
+                {isLoading ? (
+                  <div className="h-4 w-16 bg-white/25 rounded-full animate-pulse mt-1" />
+                ) : (
+                  <div className="text-sm font-bold text-white">-{formatCurrency(totalExpense)} ฿</div>
+                )}
               </div>
             </div>
           </div>
@@ -254,6 +330,128 @@ export default function TransparencyPage() {
           </div>
         )}
 
+        {/* Monthly Mini Bar Chart */}
+        <Card>
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+              <BarChart3 size={16} className="text-indigo-600" />
+              กราฟรายรับ-รายจ่ายรายเดือน
+            </div>
+            <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-emerald-500" />
+                รายรับ
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-rose-500" />
+                รายจ่าย
+              </span>
+            </div>
+          </div>
+
+          {isLoading ? (
+            <div className="space-y-3 animate-pulse">
+              <div className="h-28 flex items-end justify-around gap-3 px-2 pt-4 border-b border-slate-100 pb-2">
+                {[65, 45, 80, 55].map((h, i) => (
+                  <div key={i} className="flex items-end gap-1.5 flex-1 justify-center">
+                    <div
+                      className="w-4 bg-slate-200 rounded-t-md"
+                      style={{ height: `${h}%` }}
+                    />
+                    <div
+                      className="w-4 bg-slate-100 rounded-t-md"
+                      style={{ height: `${Math.max(20, h - 25)}%` }}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="h-9 bg-slate-100 rounded-xl" />
+            </div>
+          ) : monthlyChartData.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-6">ยังไม่มีข้อมูลรายเดือน</p>
+          ) : (
+            <>
+              <div className="flex items-end justify-around gap-2 pt-3 pb-2 border-b border-slate-100 overflow-x-auto">
+                {monthlyChartData.map((d) => {
+                  const incPct = hasAnyChartMoney
+                    ? d.income > 0
+                      ? Math.max(8, Math.round((d.income / chartMaxVal) * 100))
+                      : 0
+                    : 0;
+                  const expPct = hasAnyChartMoney
+                    ? d.expense > 0
+                      ? Math.max(8, Math.round((d.expense / chartMaxVal) * 100))
+                      : 0
+                    : 0;
+                  const isSelected = activeChartMonth?.ym === d.ym;
+
+                  return (
+                    <button
+                      key={d.ym}
+                      onClick={() => {
+                        setSelectedChartMonth(d.ym);
+                        setSelectedExportMonth(d.ym);
+                      }}
+                      className={`flex flex-col items-center gap-1.5 px-2.5 py-2 rounded-2xl transition-all min-w-[64px] ${
+                        isSelected
+                          ? "bg-indigo-50/80 ring-1 ring-indigo-200"
+                          : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="h-24 flex items-end gap-1.5">
+                        <div className="w-4 h-full flex flex-col justify-end">
+                          <div
+                            className="w-full bg-gradient-to-t from-emerald-500 to-emerald-400 rounded-t-md transition-all duration-700 ease-out"
+                            style={{ height: `${incPct}%`, minHeight: incPct > 0 ? "6px" : "2px" }}
+                          />
+                        </div>
+                        <div className="w-4 h-full flex flex-col justify-end">
+                          <div
+                            className="w-full bg-gradient-to-t from-rose-500 to-rose-400 rounded-t-md transition-all duration-700 ease-out"
+                            style={{ height: `${expPct}%`, minHeight: expPct > 0 ? "6px" : "2px" }}
+                          />
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11px] font-semibold whitespace-nowrap ${
+                          isSelected ? "text-indigo-700" : "text-slate-500"
+                        }`}
+                      >
+                        {d.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeChartMonth && (
+                <div className="mt-3 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-700 truncate">
+                    {activeChartMonth.fullLabel}
+                  </span>
+                  <div className="flex items-center gap-2.5 shrink-0 font-semibold">
+                    <span className="text-emerald-600">
+                      +{formatCurrency(activeChartMonth.income)} ฿
+                    </span>
+                    <span className="text-rose-600">
+                      -{formatCurrency(activeChartMonth.expense)} ฿
+                    </span>
+                    <span className="text-slate-700">
+                      สุทธิ {formatCurrency(activeChartMonth.net)} ฿
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {!hasAnyChartMoney && (
+                <p className="text-[11px] text-slate-400 text-center mt-2">
+                  ยังไม่มีรายการรับ-จ่าย (กราฟจะขยับอัตโนมัติเมื่ออนุมัติสลิปหรือบันทึกรายการ)
+                </p>
+              )}
+            </>
+          )}
+        </Card>
+
         {/* Round Selector & Checklist */}
         <Card>
           <div className="flex items-center justify-between mb-3">
@@ -265,9 +463,31 @@ export default function TransparencyPage() {
           </div>
 
           {isLoading ? (
-            <div className="py-10 text-center">
-              <Loader2 size={24} className="mx-auto text-indigo-500 animate-spin mb-2" />
-              <p className="text-xs text-slate-500">กำลังซิงค์ข้อมูลจากเซิร์ฟเวอร์...</p>
+            <div className="space-y-3 animate-pulse" aria-label="กำลังโหลดข้อมูล">
+              <div className="flex gap-1.5">
+                <div className="h-7 w-20 bg-slate-200 rounded-xl" />
+                <div className="h-7 w-24 bg-slate-100 rounded-xl" />
+              </div>
+              <div className="h-16 bg-slate-100 rounded-2xl" />
+              <div className="flex gap-1.5">
+                <div className="h-7 w-16 bg-slate-200 rounded-full" />
+                <div className="h-7 w-16 bg-slate-100 rounded-full" />
+                <div className="h-7 w-16 bg-slate-100 rounded-full" />
+              </div>
+              <div className="divide-y divide-slate-100">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div key={idx} className="flex items-center justify-between py-2.5">
+                    <div className="flex items-center gap-2.5 flex-1">
+                      <div className="w-6 h-6 rounded-lg bg-slate-200/80 shrink-0" />
+                      <div className="space-y-1.5 flex-1">
+                        <div className="h-3.5 w-36 bg-slate-200/80 rounded-full" />
+                        <div className="h-2.5 w-16 bg-slate-100 rounded-full" />
+                      </div>
+                    </div>
+                    <div className="h-6 w-16 bg-slate-200/70 rounded-full shrink-0" />
+                  </div>
+                ))}
+              </div>
             </div>
           ) : rounds.length === 0 ? (
             <div className="py-10 text-center bg-slate-50 rounded-2xl border border-slate-100">
