@@ -246,6 +246,13 @@ export default function TransparencyPage() {
               <Loader2 size={24} className="mx-auto text-indigo-500 animate-spin mb-2" />
               <p className="text-xs text-slate-500">กำลังซิงค์ข้อมูลจากเซิร์ฟเวอร์...</p>
             </div>
+          ) : rounds.length === 0 ? (
+            <div className="py-10 text-center bg-slate-50 rounded-2xl border border-slate-100">
+              <p className="text-sm font-semibold text-slate-700">ยังไม่มีรอบเก็บเงินในระบบ</p>
+              <p className="text-xs text-slate-400 mt-1">
+                ให้เหรัญญิกสร้างรอบเก็บเงินใหม่ในหน้า &quot;เหรัญญิก → รอบเก็บเงิน&quot;
+              </p>
+            </div>
           ) : (
             <>
               {/* Round Pills */}

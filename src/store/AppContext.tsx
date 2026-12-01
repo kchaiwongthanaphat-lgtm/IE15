@@ -414,9 +414,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       )
       .subscribe();
 
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible" && active) {
+        scheduleRefresh();
+      }
+    };
+    window.addEventListener("focus", scheduleRefresh);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
     return () => {
       active = false;
       if (refreshTimer) clearTimeout(refreshTimer);
+      window.removeEventListener("focus", scheduleRefresh);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       void supabase.removeChannel(channel);
     };
   }, [refreshData]);
