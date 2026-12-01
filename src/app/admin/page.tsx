@@ -4,10 +4,10 @@ import { useState, useRef, useMemo } from "react";
 import BottomNav from "@/components/BottomNav";
 import Card from "@/components/Card";
 import { useApp } from "@/store/AppContext";
+import { AccountSettings } from "@/types";
 import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/promptpay";
 import { compressImageDataUrl } from "@/lib/image";
 import { copyToClipboard } from "@/lib/clipboard";
-import { INITIAL_SETTINGS } from "@/data/seed";
 import {
   Lock,
   LogOut,
@@ -27,19 +27,187 @@ import {
   Image as ImageIcon,
   Trash2,
   Upload,
-  RotateCcw,
   Search,
   ChevronDown,
   ChevronUp,
+  Loader2,
+  Database,
 } from "lucide-react";
 
 type Tab = "queue" | "rounds" | "members" | "expenses" | "settings";
 type RoundPanel = "create" | "cash" | null;
 
+function SettingsPanel({
+  settings,
+  onSave,
+}: {
+  settings: AccountSettings;
+  onSave: (s: Partial<AccountSettings> & { newPasscode?: string }) => Promise<{
+    success: boolean;
+    error?: string;
+  }>;
+}) {
+  const [bankName, setBankName] = useState(settings.bankName);
+  const [accountName, setAccountName] = useState(settings.accountName);
+  const [accountNumber, setAccountNumber] = useState(settings.accountNumber);
+  const [promptpayId, setPromptpayId] = useState(settings.promptpayId);
+  const [newPasscode, setNewPasscode] = useState("");
+  const [qrPreview, setQrPreview] = useState(settings.qrImageUrl);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const qrFileRef = useRef<HTMLInputElement>(null);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setErrorMsg("");
+    const res = await onSave({
+      bankName,
+      accountName,
+      accountNumber,
+      promptpayId,
+      qrImageUrl: qrPreview,
+      newPasscode: newPasscode.trim() || undefined,
+    });
+    setSaving(false);
+    if (res.success) {
+      setNewPasscode("");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } else {
+      setErrorMsg(res.error || "บันทึกการตั้งค่าไม่สำเร็จ");
+    }
+  };
+
+  return (
+    <Card>
+      <div className="text-sm font-bold text-slate-800 mb-3">ตั้งค่าบัญชีรับเงิน & QR Code</div>
+      <div className="space-y-3">
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อธนาคาร</label>
+          <input
+            type="text"
+            value={bankName}
+            onChange={(e) => setBankName(e.target.value)}
+            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อบัญชี</label>
+          <input
+            type="text"
+            value={accountName}
+            onChange={(e) => setAccountName(e.target.value)}
+            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">เลขที่บัญชี</label>
+          <input
+            type="text"
+            value={accountNumber}
+            onChange={(e) => setAccountNumber(e.target.value)}
+            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">
+            เบอร์พร้อมเพย์ / เลขบัตร (ใช้สร้าง QR อัตโนมัติ)
+          </label>
+          <input
+            type="text"
+            value={promptpayId}
+            onChange={(e) => setPromptpayId(e.target.value)}
+            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">
+            เปลี่ยนรหัสผ่านแอดมิน (เว้นว่างหากไม่ต้องการเปลี่ยน)
+          </label>
+          <input
+            type="password"
+            inputMode="numeric"
+            placeholder="กรอกรหัสผ่านใหม่..."
+            value={newPasscode}
+            onChange={(e) => setNewPasscode(e.target.value)}
+            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+          />
+        </div>
+        <input
+          ref={qrFileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async (ev) => {
+              const compressed = await compressImageDataUrl(
+                ev.target?.result as string,
+                800,
+                0.85
+              );
+              setQrPreview(compressed);
+            };
+            reader.readAsDataURL(file);
+          }}
+        />
+        <button
+          onClick={() => qrFileRef.current?.click()}
+          className="w-full py-2.5 border border-dashed border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-center justify-center gap-1.5"
+        >
+          <QrCode size={15} className="text-indigo-600" />
+          {qrPreview ? "เปลี่ยนรูป QR Code" : "อัปโหลดรูป QR ธนาคารเอง (ไม่บังคับ)"}
+        </button>
+        {qrPreview && (
+          <div className="flex flex-col items-center gap-1.5">
+            <img
+              src={qrPreview}
+              alt="QR"
+              className="w-40 h-40 object-contain rounded-xl border border-slate-200"
+            />
+            <button
+              onClick={() => setQrPreview("")}
+              className="text-xs text-rose-500 font-medium hover:underline"
+            >
+              ลบรูปนี้ (ใช้ PromptPay QR อัตโนมัติแทน)
+            </button>
+          </div>
+        )}
+        {errorMsg && (
+          <p className="text-xs text-rose-600 font-medium">{errorMsg}</p>
+        )}
+        <button
+          onClick={() => void handleSave()}
+          disabled={saving}
+          className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
+        >
+          {saving ? (
+            <>
+              <Loader2 size={16} className="animate-spin" /> กำลังบันทึก...
+            </>
+          ) : saved ? (
+            <>
+              <CheckCircle2 size={16} /> บันทึกการตั้งค่าแล้ว!
+            </>
+          ) : (
+            "บันทึกการตั้งค่า"
+          )}
+        </button>
+      </div>
+    </Card>
+  );
+}
+
 export default function AdminPage() {
   const app = useApp();
   const {
     isAdminLoggedIn,
+    isDefaultPasscode,
+    isLoading,
+    lastSyncedAt,
     loginAdmin,
     logoutAdmin,
     rounds,
@@ -60,18 +228,19 @@ export default function AdminPage() {
     addExpense,
     removeExpense,
     updateSettings,
-    resetDemoData,
     generateLineSummary,
     getStudentPaymentStatus,
   } = app;
 
   const [passcode, setPasscode] = useState("");
   const [loginError, setLoginError] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("queue");
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [viewSlip, setViewSlip] = useState<string | null>(null);
   const [copiedRoundId, setCopiedRoundId] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // Rounds tab UI
   const [openRoundPanel, setOpenRoundPanel] = useState<RoundPanel>(null);
@@ -80,6 +249,7 @@ export default function AdminPage() {
   const [newRoundDue, setNewRoundDue] = useState("");
   const [newRoundDesc, setNewRoundDesc] = useState("");
   const [roundToast, setRoundToast] = useState("");
+  const [errorToast, setErrorToast] = useState("");
   const [confirmDeleteRoundId, setConfirmDeleteRoundId] = useState<string | null>(null);
 
   // Cash payment
@@ -97,7 +267,6 @@ export default function AdminPage() {
   const [importMsg, setImportMsg] = useState("");
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
   const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
   const csvFileRef = useRef<HTMLInputElement>(null);
 
   // Expenses form
@@ -108,16 +277,6 @@ export default function AdminPage() {
   const [expReceiptPreview, setExpReceiptPreview] = useState<string>("");
   const expFileRef = useRef<HTMLInputElement>(null);
 
-  // Settings form
-  const [settBankName, setSettBankName] = useState(settings.bankName);
-  const [settAccountName, setSettAccountName] = useState(settings.accountName);
-  const [settAccountNumber, setSettAccountNumber] = useState(settings.accountNumber);
-  const [settPromptpayId, setSettPromptpayId] = useState(settings.promptpayId);
-  const [settPasscode, setSettPasscode] = useState(settings.adminPasscode);
-  const [settQrPreview, setSettQrPreview] = useState(settings.qrImageUrl);
-  const qrFileRef = useRef<HTMLInputElement>(null);
-  const [settingsSaved, setSettingsSaved] = useState(false);
-
   const pendingPayments = useMemo(() => getPendingPayments(), [getPendingPayments]);
 
   const showToast = (msg: string) => {
@@ -125,11 +284,28 @@ export default function AdminPage() {
     setTimeout(() => setRoundToast(""), 2500);
   };
 
+  const showError = (msg: string) => {
+    setErrorToast(msg);
+    setTimeout(() => setErrorToast(""), 3500);
+  };
+
+  const handleLogin = async () => {
+    if (!passcode.trim() || isLoggingIn) return;
+    setIsLoggingIn(true);
+    const ok = await loginAdmin(passcode);
+    setIsLoggingIn(false);
+    if (!ok) {
+      setLoginError(true);
+    } else {
+      setPasscode("");
+    }
+  };
+
   const handleCsvImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       const text = (ev.target?.result as string) || "";
       const lines = text
         .split(/\r?\n/)
@@ -156,8 +332,14 @@ export default function AdminPage() {
         .filter((x): x is NonNullable<typeof x> => x !== null);
 
       if (parsed.length > 0) {
-        importStudents(parsed);
-        setImportMsg(`นำเข้าสมาชิกเพิ่ม ${parsed.length} คนเรียบร้อย`);
+        setBusyKey("import");
+        const res = await importStudents(parsed);
+        setBusyKey(null);
+        setImportMsg(
+          res.success
+            ? `นำเข้าสมาชิกเพิ่ม ${parsed.length} คนเรียบร้อย`
+            : res.error || "นำเข้าไม่สำเร็จ"
+        );
         setTimeout(() => setImportMsg(""), 3000);
       } else {
         setImportMsg("ไม่พบข้อมูลรายชื่อที่ถูกต้องในไฟล์ CSV");
@@ -202,7 +384,7 @@ export default function AdminPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                รหัสผ่าน{settings.adminPasscode === "123456" ? " (ค่าเริ่มต้น: 123456)" : ""}
+                รหัสผ่าน{isDefaultPasscode ? " (ค่าเริ่มต้น: 123456)" : ""}
               </label>
               <input
                 type="password"
@@ -214,7 +396,7 @@ export default function AdminPage() {
                   setLoginError(false);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !loginAdmin(passcode)) setLoginError(true);
+                  if (e.key === "Enter") void handleLogin();
                 }}
                 className={`w-full text-center text-xl tracking-[0.4em] py-3.5 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${
                   loginError ? "border-rose-400 bg-rose-50/40" : "border-slate-200"
@@ -227,12 +409,17 @@ export default function AdminPage() {
               </p>
             )}
             <button
-              onClick={() => {
-                if (!loginAdmin(passcode)) setLoginError(true);
-              }}
-              className="w-full py-3.5 bg-indigo-600 text-white rounded-2xl font-semibold hover:bg-indigo-700 transition-colors shadow-sm"
+              onClick={() => void handleLogin()}
+              disabled={isLoggingIn || isLoading}
+              className="w-full py-3.5 bg-indigo-600 text-white rounded-2xl font-semibold hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-60 flex items-center justify-center gap-2"
             >
-              เข้าสู่ระบบ
+              {isLoggingIn ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" /> กำลังตรวจสอบ...
+                </>
+              ) : (
+                "เข้าสู่ระบบ"
+              )}
             </button>
           </div>
         </div>
@@ -294,7 +481,7 @@ export default function AdminPage() {
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
             >
-              <tab.icon size={14} />
+              <tab.icon size={13} />
               {tab.label}
               {tab.id === "queue" && pendingPayments.length > 0 && (
                 <span
@@ -311,6 +498,12 @@ export default function AdminPage() {
       </div>
 
       <div className="px-4 py-4 space-y-4">
+        {errorToast && (
+          <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3.5 py-2.5 rounded-2xl flex items-center gap-2">
+            <AlertTriangle size={15} /> {errorToast}
+          </div>
+        )}
+
         {/* ========== TAB 1: APPROVAL QUEUE ========== */}
         {activeTab === "queue" && (
           <>
@@ -321,7 +514,7 @@ export default function AdminPage() {
                 </div>
                 <p className="text-base font-bold text-slate-800">ไม่มีสลิปรอตรวจสอบ</p>
                 <p className="text-xs text-slate-400 mt-1">
-                  เมื่อเพื่อนส่งสลิปเข้ามา รายการจะปรากฏที่นี่ทันที
+                  เมื่อเพื่อนส่งสลิปเข้ามา รายการจะปรากฏที่นี่ทันทีแบบเรียลไทม์
                 </p>
               </Card>
             ) : (
@@ -330,6 +523,7 @@ export default function AdminPage() {
                   .map((rid) => rounds.find((r) => r.id === rid)?.title)
                   .filter(Boolean)
                   .join(", ");
+                const isBusy = busyKey === p.id;
 
                 return (
                   <Card key={p.id}>
@@ -342,9 +536,7 @@ export default function AdminPage() {
                           <div className="text-sm font-bold text-slate-900">
                             {p.student.firstName} {p.student.lastName}
                           </div>
-                          <div className="text-xs text-slate-500">
-                            {p.student.nickname}
-                          </div>
+                          <div className="text-xs text-slate-500">{p.student.nickname}</div>
                         </div>
                       </div>
                       <div className="text-right">
@@ -385,7 +577,8 @@ export default function AdminPage() {
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 p-2.5 rounded-xl">
                             <AlertTriangle size={15} className="shrink-0" />
                             <span>
-                              ยอดเงินใน QR ({formatCurrency(p.detectedAmount)} ฿) ไม่ตรงกับยอดแจ้ง ({formatCurrency(p.totalAmount)} ฿)
+                              ยอดเงินใน QR ({formatCurrency(p.detectedAmount)} ฿) ไม่ตรงกับยอดแจ้ง (
+                              {formatCurrency(p.totalAmount)} ฿)
                             </span>
                           </div>
                         )}
@@ -418,14 +611,21 @@ export default function AdminPage() {
                         />
                         <div className="flex gap-2">
                           <button
-                            onClick={() => {
-                              rejectPayment(p.id, rejectReason);
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setBusyKey(p.id);
+                              const res = await rejectPayment(p.id, rejectReason);
+                              setBusyKey(null);
+                              if (!res.success) {
+                                showError(res.error || "ปฏิเสธไม่สำเร็จ");
+                                return;
+                              }
                               setRejectId(null);
                               setRejectReason("");
                             }}
-                            className="flex-1 py-2.5 bg-rose-600 text-white rounded-xl text-sm font-semibold"
+                            className="flex-1 py-2.5 bg-rose-600 text-white rounded-xl text-sm font-semibold disabled:opacity-60"
                           >
-                            ยืนยันปฏิเสธ
+                            {isBusy ? "กำลังบันทึก..." : "ยืนยันปฏิเสธ"}
                           </button>
                           <button
                             onClick={() => {
@@ -441,14 +641,26 @@ export default function AdminPage() {
                     ) : (
                       <div className="flex gap-2.5">
                         <button
-                          onClick={() => approvePayment(p.id)}
-                          className="flex-1 py-3 bg-emerald-600 text-white rounded-2xl text-sm font-semibold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5 shadow-xs"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setBusyKey(p.id);
+                            const res = await approvePayment(p.id);
+                            setBusyKey(null);
+                            if (!res.success) showError(res.error || "อนุมัติไม่สำเร็จ");
+                          }}
+                          className="flex-1 py-3 bg-emerald-600 text-white rounded-2xl text-sm font-semibold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-60"
                         >
-                          <CheckCircle2 size={17} /> อนุมัติยอดนี้
+                          {isBusy ? (
+                            <Loader2 size={17} className="animate-spin" />
+                          ) : (
+                            <CheckCircle2 size={17} />
+                          )}
+                          อนุมัติยอดนี้
                         </button>
                         <button
+                          disabled={isBusy}
                           onClick={() => setRejectId(p.id)}
-                          className="flex-1 py-3 bg-rose-50 text-rose-600 border border-rose-200 rounded-2xl text-sm font-semibold hover:bg-rose-100 transition-colors flex items-center justify-center gap-1.5"
+                          className="flex-1 py-3 bg-rose-50 text-rose-600 border border-rose-200 rounded-2xl text-sm font-semibold hover:bg-rose-100 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
                         >
                           <XCircle size={17} /> ปฏิเสธ
                         </button>
@@ -461,10 +673,9 @@ export default function AdminPage() {
           </>
         )}
 
-        {/* ========== TAB 2: ROUNDS (CLEAN & UNCLUTTERED) ========== */}
+        {/* ========== TAB 2: ROUNDS ========== */}
         {activeTab === "rounds" && (
           <>
-            {/* Quick Action Buttons */}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={() =>
@@ -560,16 +771,22 @@ export default function AdminPage() {
                     />
                   </div>
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       const amt = parseFloat(newRoundAmount);
                       if (!newRoundTitle.trim() || isNaN(amt) || amt <= 0) return;
-                      addRound({
+                      setBusyKey("create-round");
+                      const res = await addRound({
                         title: newRoundTitle.trim(),
                         amount: amt,
                         dueDate: newRoundDue || new Date().toISOString().slice(0, 10),
                         description: newRoundDesc.trim() || undefined,
                         status: "open",
                       });
+                      setBusyKey(null);
+                      if (!res.success) {
+                        showError(res.error || "สร้างรอบไม่สำเร็จ");
+                        return;
+                      }
                       setNewRoundTitle("");
                       setNewRoundAmount("");
                       setNewRoundDue("");
@@ -577,10 +794,15 @@ export default function AdminPage() {
                       setOpenRoundPanel(null);
                       showToast("สร้างรอบเก็บเงินใหม่เรียบร้อยแล้ว");
                     }}
-                    disabled={!newRoundTitle.trim() || !newRoundAmount || parseFloat(newRoundAmount) <= 0}
+                    disabled={
+                      busyKey === "create-round" ||
+                      !newRoundTitle.trim() ||
+                      !newRoundAmount ||
+                      parseFloat(newRoundAmount) <= 0
+                    }
                     className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-40"
                   >
-                    บันทึกรอบเก็บเงิน
+                    {busyKey === "create-round" ? "กำลังบันทึก..." : "บันทึกรอบเก็บเงิน"}
                   </button>
                 </div>
               </Card>
@@ -641,18 +863,25 @@ export default function AdminPage() {
                         .map((s) => (
                           <button
                             key={s.id}
-                            onClick={() => {
-                              markCashPayment(s.id, cashRoundId);
+                            disabled={busyKey === `cash-${s.id}`}
+                            onClick={async () => {
+                              setBusyKey(`cash-${s.id}`);
+                              const res = await markCashPayment(s.id, cashRoundId);
+                              setBusyKey(null);
+                              if (!res.success) {
+                                showError(res.error || "บันทึกเงินสดไม่สำเร็จ");
+                                return;
+                              }
                               setCashStudentSearch("");
                               showToast(`บันทึก ${s.firstName} (${s.nickname}) จ่ายเงินสดเรียบร้อย`);
                             }}
-                            className="w-full text-left px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-emerald-50 hover:border-emerald-300 flex items-center justify-between"
+                            className="w-full text-left px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-emerald-50 hover:border-emerald-300 flex items-center justify-between disabled:opacity-50"
                           >
                             <span className="truncate pr-2">
                               {s.studentNo}. {s.firstName} {s.lastName} ({s.nickname})
                             </span>
                             <span className="text-xs font-bold text-emerald-600 shrink-0">
-                              + รับเงินสด
+                              {busyKey === `cash-${s.id}` ? "กำลังบันทึก..." : "+ รับเงินสด"}
                             </span>
                           </button>
                         ))}
@@ -699,8 +928,14 @@ export default function AdminPage() {
                       )}
                     </div>
                     <button
-                      onClick={() => toggleRoundStatus(r.id)}
-                      className={`text-xs px-3 py-1 rounded-full font-semibold shrink-0 transition-colors ${
+                      disabled={busyKey === `toggle-${r.id}`}
+                      onClick={async () => {
+                        setBusyKey(`toggle-${r.id}`);
+                        const res = await toggleRoundStatus(r.id);
+                        setBusyKey(null);
+                        if (!res.success) showError(res.error || "เปลี่ยนสถานะไม่สำเร็จ");
+                      }}
+                      className={`text-xs px-3 py-1 rounded-full font-semibold shrink-0 transition-colors disabled:opacity-50 ${
                         r.status === "open"
                           ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
                           : "bg-slate-100 text-slate-500 hover:bg-slate-200"
@@ -767,15 +1002,22 @@ export default function AdminPage() {
                       </span>
                       <div className="flex gap-1.5 shrink-0">
                         <button
-                          onClick={() => {
-                            removeRound(r.id);
+                          disabled={busyKey === `del-round-${r.id}`}
+                          onClick={async () => {
+                            setBusyKey(`del-round-${r.id}`);
+                            const res = await removeRound(r.id);
+                            setBusyKey(null);
+                            if (!res.success) {
+                              showError(res.error || "ลบรอบไม่สำเร็จ");
+                              return;
+                            }
                             setConfirmDeleteRoundId(null);
                             if (cashRoundId === r.id) setCashRoundId("");
                             showToast(`ลบรอบ "${r.title}" เรียบร้อย`);
                           }}
-                          className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700"
+                          className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700 disabled:opacity-50"
                         >
-                          ลบเลย
+                          {busyKey === `del-round-${r.id}` ? "กำลังลบ..." : "ลบเลย"}
                         </button>
                         <button
                           onClick={() => setConfirmDeleteRoundId(null)}
@@ -811,8 +1053,9 @@ export default function AdminPage() {
                 onChange={handleCsvImport}
               />
               <button
+                disabled={busyKey === "import"}
                 onClick={() => csvFileRef.current?.click()}
-                className="py-2.5 px-4 bg-white border border-slate-200 text-slate-700 rounded-2xl text-xs font-bold flex items-center gap-1.5 hover:bg-slate-100"
+                className="py-2.5 px-4 bg-white border border-slate-200 text-slate-700 rounded-2xl text-xs font-bold flex items-center gap-1.5 hover:bg-slate-100 disabled:opacity-50"
               >
                 <Upload size={14} /> Import CSV
               </button>
@@ -869,10 +1112,11 @@ export default function AdminPage() {
                     />
                   </div>
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       if (!newFirstName.trim()) return;
                       const maxNo = students.reduce((max, s) => Math.max(max, s.studentNo), 0);
-                      addStudent({
+                      setBusyKey("add-student");
+                      const res = await addStudent({
                         studentNo: maxNo + 1,
                         prefix: newPrefix,
                         firstName: newFirstName.trim(),
@@ -881,16 +1125,21 @@ export default function AdminPage() {
                         note: newNote.trim() || undefined,
                         isActive: true,
                       });
+                      setBusyKey(null);
+                      if (!res.success) {
+                        showError(res.error || "เพิ่มสมาชิกไม่สำเร็จ");
+                        return;
+                      }
                       setNewFirstName("");
                       setNewLastName("");
                       setNewNickname("");
                       setNewNote("");
                       setShowAddMember(false);
                     }}
-                    disabled={!newFirstName.trim()}
+                    disabled={busyKey === "add-student" || !newFirstName.trim()}
                     className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 disabled:opacity-40"
                   >
-                    บันทึกสมาชิก
+                    {busyKey === "add-student" ? "กำลังบันทึก..." : "บันทึกสมาชิก"}
                   </button>
                 </div>
               </Card>
@@ -939,11 +1188,15 @@ export default function AdminPage() {
                     {confirmDeleteStudentId === s.id ? (
                       <div className="flex items-center gap-1 shrink-0">
                         <button
-                          onClick={() => {
-                            removeStudent(s.id);
+                          disabled={busyKey === `del-std-${s.id}`}
+                          onClick={async () => {
+                            setBusyKey(`del-std-${s.id}`);
+                            const res = await removeStudent(s.id);
+                            setBusyKey(null);
+                            if (!res.success) showError(res.error || "ลบสมาชิกไม่สำเร็จ");
                             setConfirmDeleteStudentId(null);
                           }}
-                          className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold"
+                          className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
                         >
                           ลบ
                         </button>
@@ -1060,25 +1313,37 @@ export default function AdminPage() {
                   />
                 )}
                 <button
-                  onClick={() => {
-                    if (!expTitle || !expAmount) return;
-                    addExpense({
-                      title: expTitle,
-                      amount: parseFloat(expAmount),
+                  onClick={async () => {
+                    const amt = parseFloat(expAmount);
+                    if (!expTitle.trim() || isNaN(amt) || amt <= 0) return;
+                    setBusyKey("add-exp");
+                    const res = await addExpense({
+                      title: expTitle.trim(),
+                      amount: amt,
                       expenseDate: expDate || new Date().toISOString().slice(0, 10),
-                      category: expCategory || "ทั่วไป",
+                      category: expCategory.trim() || "ทั่วไป",
                       receiptUrl: expReceiptPreview || undefined,
                     });
+                    setBusyKey(null);
+                    if (!res.success) {
+                      showError(res.error || "บันทึกรายจ่ายไม่สำเร็จ");
+                      return;
+                    }
                     setExpTitle("");
                     setExpAmount("");
                     setExpDate("");
                     setExpCategory("");
                     setExpReceiptPreview("");
                   }}
-                  disabled={!expTitle || !expAmount}
+                  disabled={
+                    busyKey === "add-exp" ||
+                    !expTitle.trim() ||
+                    !expAmount ||
+                    parseFloat(expAmount) <= 0
+                  }
                   className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-40"
                 >
-                  บันทึกรายจ่าย
+                  {busyKey === "add-exp" ? "กำลังบันทึก..." : "บันทึกรายจ่าย"}
                 </button>
               </div>
             </Card>
@@ -1113,11 +1378,15 @@ export default function AdminPage() {
                         {confirmDeleteExpenseId === exp.id ? (
                           <div className="flex items-center gap-1">
                             <button
-                              onClick={() => {
-                                removeExpense(exp.id);
+                              disabled={busyKey === `del-exp-${exp.id}`}
+                              onClick={async () => {
+                                setBusyKey(`del-exp-${exp.id}`);
+                                const res = await removeExpense(exp.id);
+                                setBusyKey(null);
+                                if (!res.success) showError(res.error || "ลบรายจ่ายไม่สำเร็จ");
                                 setConfirmDeleteExpenseId(null);
                               }}
-                              className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold"
+                              className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
                             >
                               ลบ
                             </button>
@@ -1149,165 +1418,24 @@ export default function AdminPage() {
         {/* ========== TAB 5: SETTINGS ========== */}
         {activeTab === "settings" && (
           <>
-            <Card>
-              <div className="text-sm font-bold text-slate-800 mb-3">ตั้งค่าบัญชีรับเงิน & QR Code</div>
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อธนาคาร</label>
-                  <input
-                    type="text"
-                    value={settBankName}
-                    onChange={(e) => setSettBankName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อบัญชี</label>
-                  <input
-                    type="text"
-                    value={settAccountName}
-                    onChange={(e) => setSettAccountName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">เลขที่บัญชี</label>
-                  <input
-                    type="text"
-                    value={settAccountNumber}
-                    onChange={(e) => setSettAccountNumber(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    เบอร์พร้อมเพย์ / เลขบัตร (ใช้สร้าง QR อัตโนมัติ)
-                  </label>
-                  <input
-                    type="text"
-                    value={settPromptpayId}
-                    onChange={(e) => setSettPromptpayId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">รหัสผ่านเข้าหน้าแอดมิน</label>
-                  <input
-                    type="text"
-                    value={settPasscode}
-                    onChange={(e) => setSettPasscode(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
-                  />
-                </div>
-                <input
-                  ref={qrFileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = async (ev) => {
-                      const compressed = await compressImageDataUrl(
-                        ev.target?.result as string,
-                        800,
-                        0.85
-                      );
-                      setSettQrPreview(compressed);
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                />
-                <button
-                  onClick={() => qrFileRef.current?.click()}
-                  className="w-full py-2.5 border border-dashed border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <QrCode size={15} className="text-indigo-600" />
-                  {settQrPreview ? "เปลี่ยนรูป QR Code" : "อัปโหลดรูป QR ธนาคารเอง (ไม่บังคับ)"}
-                </button>
-                {settQrPreview && (
-                  <div className="flex flex-col items-center gap-1.5">
-                    <img
-                      src={settQrPreview}
-                      alt="QR"
-                      className="w-40 h-40 object-contain rounded-xl border border-slate-200"
-                    />
-                    <button
-                      onClick={() => setSettQrPreview("")}
-                      className="text-xs text-rose-500 font-medium hover:underline"
-                    >
-                      ลบรูปนี้ (ใช้ PromptPay QR อัตโนมัติแทน)
-                    </button>
-                  </div>
-                )}
-                <button
-                  onClick={() => {
-                    updateSettings({
-                      bankName: settBankName,
-                      accountName: settAccountName,
-                      accountNumber: settAccountNumber,
-                      promptpayId: settPromptpayId,
-                      adminPasscode: settPasscode || "123456",
-                      qrImageUrl: settQrPreview,
-                    });
-                    setSettingsSaved(true);
-                    setTimeout(() => setSettingsSaved(false), 2000);
-                  }}
-                  className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  {settingsSaved ? (
-                    <>
-                      <CheckCircle2 size={16} /> บันทึกการตั้งค่าแล้ว!
-                    </>
-                  ) : (
-                    "บันทึกการตั้งค่า"
-                  )}
-                </button>
-              </div>
-            </Card>
+            <SettingsPanel
+              key={JSON.stringify(settings)}
+              settings={settings}
+              onSave={updateSettings}
+            />
 
             <Card>
-              <div className="text-sm font-bold text-slate-800 mb-1">ข้อมูลทดสอบ (Mock Data)</div>
-              <p className="text-xs text-slate-500 mb-3">
-                ล้างรายการที่ทดลองกดเล่นทั้งหมด และรีเซ็ตกลับไปใช้รายชื่อ 59 คน + ยอดตั้งต้น 12,630 บาท
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-1">
+                <Database size={16} className="text-emerald-600" />
+                สถานะฐานข้อมูลกลาง (Supabase)
+              </div>
+              <p className="text-xs text-slate-500">
+                เชื่อมต่อฐานข้อมูลออนไลน์เรียบร้อย ข้อมูลสมาชิก {students.length} คน และทุกรอบเก็บเงินจะซิงค์ร่วมกันทุกเครื่องแบบเรียลไทม์
               </p>
-              {confirmReset ? (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-2">
-                  <span className="text-xs text-rose-700 font-semibold">
-                    ยืนยันล้างข้อมูลทั้งหมด?
-                  </span>
-                  <div className="flex gap-1.5 shrink-0">
-                    <button
-                      onClick={() => {
-                        resetDemoData();
-                        setSettBankName(INITIAL_SETTINGS.bankName);
-                        setSettAccountName(INITIAL_SETTINGS.accountName);
-                        setSettAccountNumber(INITIAL_SETTINGS.accountNumber);
-                        setSettPromptpayId(INITIAL_SETTINGS.promptpayId);
-                        setSettPasscode(INITIAL_SETTINGS.adminPasscode);
-                        setSettQrPreview(INITIAL_SETTINGS.qrImageUrl);
-                        setConfirmReset(false);
-                      }}
-                      className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700"
-                    >
-                      ยืนยันรีเซ็ต
-                    </button>
-                    <button
-                      onClick={() => setConfirmReset(false)}
-                      className="px-3 py-1.5 bg-white text-slate-600 rounded-lg text-xs font-medium border border-slate-200"
-                    >
-                      ยกเลิก
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setConfirmReset(true)}
-                  className="w-full py-2.5 bg-slate-100 text-slate-700 rounded-xl text-sm font-semibold hover:bg-slate-200 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <RotateCcw size={14} /> รีเซ็ตข้อมูลทดสอบ
-                </button>
+              {lastSyncedAt && (
+                <p className="text-[11px] text-emerald-700 font-medium mt-2">
+                  ● ซิงค์ล่าสุด: {formatThaiDateTime(lastSyncedAt)}
+                </p>
               )}
             </Card>
           </>

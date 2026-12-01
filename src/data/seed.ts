@@ -173,5 +173,4 @@ export const INITIAL_SETTINGS: AccountSettings = {
   accountNumber: '123-4-56789-0',
   promptpayId: '0812345678',
   qrImageUrl: '',
-  adminPasscode: '123456',
 };

@@ -8,6 +8,7 @@ import React, {
   useEffect,
   ReactNode,
   useMemo,
+  useRef,
 } from "react";
 import {
   Student,
@@ -19,18 +20,156 @@ import {
   QrStatus,
   HistoricalLedgerEntry,
 } from "@/types";
-import {
-  INITIAL_STUDENTS,
-  INITIAL_ROUNDS,
-  INITIAL_PAYMENTS,
-  INITIAL_EXPENSES,
-  INITIAL_SETTINGS,
-  INITIAL_HISTORICAL_LEDGER,
-} from "@/data/seed";
+import { supabase } from "@/lib/supabase";
+import { INITIAL_SETTINGS } from "@/data/seed";
 
-const STORAGE_KEY = "class_fund_manager_v1";
+const ADMIN_SESSION_KEY = "class_fund_admin_pass_v1";
+
+interface DbStudentRow {
+  id: string;
+  student_no: number;
+  prefix: string;
+  first_name: string;
+  last_name: string;
+  nickname: string;
+  note: string | null;
+  is_active: boolean;
+}
+
+interface DbRoundRow {
+  id: string;
+  title: string;
+  amount: number | string;
+  due_date: string;
+  description: string | null;
+  status: "open" | "closed";
+  is_historical: boolean;
+  created_at: string;
+}
+
+interface DbPaymentRow {
+  id: string;
+  student_id: string;
+  round_ids: string[];
+  total_amount: number | string;
+  trans_ref: string | null;
+  qr_status: QrStatus;
+  detected_bank: string | null;
+  detected_amount: number | string | null;
+  status: PaymentStatus;
+  reject_reason: string | null;
+  method: "transfer" | "cash";
+  is_historical: boolean;
+  paid_at: string;
+  reviewed_at: string | null;
+}
+
+interface DbExpenseRow {
+  id: string;
+  title: string;
+  amount: number | string;
+  expense_date: string;
+  category: string;
+  receipt_url: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+interface DbLedgerRow {
+  id: string;
+  title: string;
+  income: number | string;
+  expense: number | string;
+  balance_after: number | string;
+  date: string;
+  note: string | null;
+}
+
+interface DbSettingsRow {
+  bank_name: string;
+  account_name: string;
+  account_number: string;
+  promptpay_id: string;
+  qr_image_url: string;
+}
+
+function mapStudent(r: DbStudentRow): Student {
+  return {
+    id: r.id,
+    studentNo: r.student_no,
+    prefix: r.prefix,
+    firstName: r.first_name,
+    lastName: r.last_name,
+    nickname: r.nickname,
+    note: r.note ?? undefined,
+    isActive: r.is_active,
+  };
+}
+
+function mapRound(r: DbRoundRow): FeeRound {
+  return {
+    id: r.id,
+    title: r.title,
+    amount: Number(r.amount),
+    dueDate: r.due_date,
+    description: r.description ?? undefined,
+    status: r.status,
+    isHistorical: r.is_historical,
+    createdAt: r.created_at,
+  };
+}
+
+function mapPayment(r: DbPaymentRow): Payment {
+  return {
+    id: r.id,
+    studentId: r.student_id,
+    roundIds: r.round_ids ?? [],
+    totalAmount: Number(r.total_amount),
+    transRef: r.trans_ref ?? undefined,
+    qrStatus: r.qr_status,
+    detectedBank: r.detected_bank ?? undefined,
+    detectedAmount: r.detected_amount != null ? Number(r.detected_amount) : undefined,
+    status: r.status,
+    rejectReason: r.reject_reason ?? undefined,
+    method: r.method,
+    isHistorical: r.is_historical,
+    paidAt: r.paid_at,
+    reviewedAt: r.reviewed_at ?? undefined,
+  };
+}
+
+function mapExpense(r: DbExpenseRow): Expense {
+  return {
+    id: r.id,
+    title: r.title,
+    amount: Number(r.amount),
+    expenseDate: r.expense_date,
+    category: r.category,
+    receiptUrl: r.receipt_url ?? undefined,
+    note: r.note ?? undefined,
+    createdAt: r.created_at,
+  };
+}
+
+function mapLedger(r: DbLedgerRow): HistoricalLedgerEntry {
+  return {
+    id: r.id,
+    title: r.title,
+    income: Number(r.income),
+    expense: Number(r.expense),
+    balanceAfter: Number(r.balance_after),
+    date: r.date,
+    note: r.note ?? undefined,
+  };
+}
+
+interface ActionResult {
+  success: boolean;
+  error?: string;
+}
 
 interface AppActions {
+  refreshData: () => Promise<void>;
   submitPayment: (p: {
     studentId: string;
     roundIds: string[];
@@ -41,23 +180,25 @@ interface AppActions {
     qrStatus: QrStatus;
     detectedBank?: string;
     detectedAmount?: number;
-  }) => { success: boolean; error?: string };
-  approvePayment: (paymentId: string) => void;
-  rejectPayment: (paymentId: string, reason: string) => void;
-  markCashPayment: (studentId: string, roundId: string) => void;
-  addRound: (r: Omit<FeeRound, "id" | "createdAt">) => void;
-  removeRound: (roundId: string) => void;
-  toggleRoundStatus: (roundId: string) => void;
-  addStudent: (s: Omit<Student, "id">) => void;
-  removeStudent: (id: string) => void;
-  importStudents: (list: Omit<Student, "id">[]) => void;
-  addExpense: (e: Omit<Expense, "id" | "createdAt">) => void;
-  removeExpense: (expenseId: string) => void;
-  updateSettings: (s: Partial<AccountSettings>) => void;
-  loginAdmin: (passcode: string) => boolean;
+  }) => Promise<ActionResult>;
+  approvePayment: (paymentId: string) => Promise<ActionResult>;
+  rejectPayment: (paymentId: string, reason: string) => Promise<ActionResult>;
+  markCashPayment: (studentId: string, roundId: string) => Promise<ActionResult>;
+  addRound: (r: Omit<FeeRound, "id" | "createdAt">) => Promise<ActionResult>;
+  removeRound: (roundId: string) => Promise<ActionResult>;
+  toggleRoundStatus: (roundId: string) => Promise<ActionResult>;
+  addStudent: (s: Omit<Student, "id">) => Promise<ActionResult>;
+  removeStudent: (id: string) => Promise<ActionResult>;
+  importStudents: (list: Omit<Student, "id">[]) => Promise<ActionResult>;
+  addExpense: (e: Omit<Expense, "id" | "createdAt">) => Promise<ActionResult>;
+  removeExpense: (expenseId: string) => Promise<ActionResult>;
+  updateSettings: (
+    s: Partial<AccountSettings> & { newPasscode?: string }
+  ) => Promise<ActionResult>;
+  loginAdmin: (passcode: string) => Promise<boolean>;
   logoutAdmin: () => void;
-  resetDemoData: () => void;
   getStudentPaymentStatus: (studentId: string, roundId: string) => PaymentStatus | "unpaid";
+  getStudentRoundPayment: (studentId: string, roundId: string) => Payment | undefined;
   getLatestRejectedPayment: (studentId: string, roundId: string) => Payment | undefined;
   getUnpaidRounds: (studentId: string) => FeeRound[];
   getPendingPayments: () => (Payment & { student: Student })[];
@@ -65,7 +206,7 @@ interface AppActions {
   getTotalBalance: () => number;
   getTotalIncome: () => number;
   getTotalExpense: () => number;
-  checkDuplicateTransRef: (ref: string) => boolean;
+  checkDuplicateTransRef: (ref: string) => Promise<boolean>;
   generateLineSummary: (roundId: string) => string;
 }
 
@@ -77,224 +218,422 @@ interface AppState {
   settings: AccountSettings;
   historicalLedger: HistoricalLedgerEntry[];
   isAdminLoggedIn: boolean;
+  isDefaultPasscode: boolean;
+  isLoading: boolean;
+  syncError: string | null;
+  lastSyncedAt: string | null;
 }
+
+const DEFAULT_SETTINGS: AccountSettings = {
+  bankName: INITIAL_SETTINGS.bankName,
+  accountName: INITIAL_SETTINGS.accountName,
+  accountNumber: INITIAL_SETTINGS.accountNumber,
+  promptpayId: INITIAL_SETTINGS.promptpayId,
+  qrImageUrl: INITIAL_SETTINGS.qrImageUrl,
+};
 
 const AppContext = createContext<(AppState & AppActions) | null>(null);
 
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
-  const [rounds, setRounds] = useState<FeeRound[]>(INITIAL_ROUNDS);
-  const [payments, setPayments] = useState<Payment[]>(INITIAL_PAYMENTS);
-  const [expenses, setExpenses] = useState<Expense[]>(INITIAL_EXPENSES);
-  const [settings, setSettings] = useState<AccountSettings>(INITIAL_SETTINGS);
-  const [historicalLedger] = useState<HistoricalLedgerEntry[]>(INITIAL_HISTORICAL_LEDGER);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [rounds, setRounds] = useState<FeeRound[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [adminPendingSlips, setAdminPendingSlips] = useState<Payment[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [settings, setSettings] = useState<AccountSettings>(DEFAULT_SETTINGS);
+  const [historicalLedger, setHistoricalLedger] = useState<HistoricalLedgerEntry[]>([]);
   const [isAdminLoggedIn, setAdminLoggedIn] = useState(false);
-  const [isHydrated, setIsHydrated] = useState(false);
+  const [isDefaultPasscode, setIsDefaultPasscode] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
-  // Load persisted mock data on client mount
+  const adminPasscodeRef = useRef<string>("");
+
+  const fetchAdminPendingSlips = useCallback(async (passcode: string) => {
+    if (!passcode) return;
+    const { data, error } = await supabase.rpc("admin_get_pending_payments", {
+      p_passcode: passcode,
+    });
+    if (error) {
+      if (error.message.includes("INVALID_PASSCODE")) {
+        adminPasscodeRef.current = "";
+        setAdminLoggedIn(false);
+        setAdminPendingSlips([]);
+        try {
+          sessionStorage.removeItem(ADMIN_SESSION_KEY);
+        } catch {
+          /* noop */
+        }
+      }
+      return;
+    }
+    if (Array.isArray(data)) {
+      setAdminPendingSlips(data as Payment[]);
+    }
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    try {
+      const [
+        studentsRes,
+        roundsRes,
+        paymentsRes,
+        expensesRes,
+        ledgerRes,
+        settingsRes,
+        defaultPassRes,
+      ] = await Promise.all([
+        supabase
+          .from("students")
+          .select("id, student_no, prefix, first_name, last_name, nickname, note, is_active")
+          .eq("is_active", true)
+          .order("student_no", { ascending: true }),
+        supabase
+          .from("fee_rounds")
+          .select("id, title, amount, due_date, description, status, is_historical, created_at")
+          .eq("is_deleted", false)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("payments")
+          .select(
+            "id, student_id, round_ids, total_amount, trans_ref, qr_status, detected_bank, detected_amount, status, reject_reason, method, is_historical, paid_at, reviewed_at"
+          )
+          .order("paid_at", { ascending: false }),
+        supabase
+          .from("expenses")
+          .select("id, title, amount, expense_date, category, receipt_url, note, created_at")
+          .eq("is_deleted", false)
+          .order("expense_date", { ascending: false }),
+        supabase
+          .from("historical_ledger")
+          .select("id, title, income, expense, balance_after, date, note")
+          .order("date", { ascending: true }),
+        supabase
+          .from("account_settings")
+          .select("bank_name, account_name, account_number, promptpay_id, qr_image_url")
+          .eq("id", 1)
+          .maybeSingle(),
+        supabase.rpc("is_default_passcode"),
+      ]);
+
+      const firstError =
+        studentsRes.error ||
+        roundsRes.error ||
+        paymentsRes.error ||
+        expensesRes.error ||
+        ledgerRes.error ||
+        settingsRes.error;
+
+      if (firstError) {
+        setSyncError("ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาลองรีเฟรชอีกครั้ง");
+        setIsLoading(false);
+        return;
+      }
+
+      setStudents((studentsRes.data as DbStudentRow[] | null)?.map(mapStudent) ?? []);
+      setRounds((roundsRes.data as DbRoundRow[] | null)?.map(mapRound) ?? []);
+      setPayments((paymentsRes.data as DbPaymentRow[] | null)?.map(mapPayment) ?? []);
+      setExpenses((expensesRes.data as DbExpenseRow[] | null)?.map(mapExpense) ?? []);
+      setHistoricalLedger((ledgerRes.data as DbLedgerRow[] | null)?.map(mapLedger) ?? []);
+
+      if (settingsRes.data) {
+        const s = settingsRes.data as DbSettingsRow;
+        setSettings({
+          bankName: s.bank_name,
+          accountName: s.account_name,
+          accountNumber: s.account_number,
+          promptpayId: s.promptpay_id,
+          qrImageUrl: s.qr_image_url || "",
+        });
+      }
+
+      if (typeof defaultPassRes.data === "boolean") {
+        setIsDefaultPasscode(defaultPassRes.data);
+      }
+
+      if (adminPasscodeRef.current) {
+        await fetchAdminPendingSlips(adminPasscodeRef.current);
+      }
+
+      setSyncError(null);
+      setLastSyncedAt(new Date().toISOString());
+    } catch {
+      setSyncError("เกิดข้อผิดพลาดในการเชื่อมต่อฐานข้อมูล");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [fetchAdminPendingSlips]);
+
+  // Initial load + restore admin session + Realtime subscription
   useEffect(() => {
-    const timer = setTimeout(() => {
+    let active = true;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const init = async () => {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.students) {
-            setStudents(
-              parsed.students.map((s: Student) =>
-                s.id === "std-23" && s.note === "ไม่คืนช็อป"
-                  ? { ...s, note: undefined }
-                  : s
-              )
-            );
+        const savedPass = sessionStorage.getItem(ADMIN_SESSION_KEY);
+        if (savedPass) {
+          const { data: ok } = await supabase.rpc("verify_admin_passcode", {
+            p_passcode: savedPass,
+          });
+          if (active && ok === true) {
+            adminPasscodeRef.current = savedPass;
+            setAdminLoggedIn(true);
+          } else {
+            sessionStorage.removeItem(ADMIN_SESSION_KEY);
           }
-          if (parsed.rounds) setRounds(parsed.rounds);
-          if (parsed.payments) setPayments(parsed.payments);
-          if (parsed.expenses) setExpenses(parsed.expenses);
-          if (parsed.settings) setSettings(parsed.settings);
         }
       } catch {
-        /* ignore corrupted localStorage */
-      } finally {
-        setIsHydrated(true);
+        /* ignore sessionStorage errors */
       }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+      if (active) {
+        await refreshData();
+      }
+    };
 
-  // Save state changes to localStorage
-  useEffect(() => {
-    if (!isHydrated) return;
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ students, rounds, payments, expenses, settings })
-      );
-    } catch {
-      /* ignore quota exceeded */
-    }
-  }, [isHydrated, students, rounds, payments, expenses, settings]);
+    void init();
 
-  const resetDemoData = useCallback(() => {
-    setStudents(INITIAL_STUDENTS);
-    setRounds(INITIAL_ROUNDS);
-    setPayments(INITIAL_PAYMENTS);
-    setExpenses(INITIAL_EXPENSES);
-    setSettings(INITIAL_SETTINGS);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* noop */
-    }
-  }, []);
+    const scheduleRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (active) void refreshData();
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel("class-fund-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "students" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "fee_rounds" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payments" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, scheduleRefresh)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "account_settings" },
+        scheduleRefresh
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [refreshData]);
 
   const checkDuplicateTransRef = useCallback(
-    (ref: string) => {
+    async (ref: string) => {
       if (!ref) return false;
-      return payments.some((p) => p.transRef === ref && p.status !== "rejected");
+      if (payments.some((p) => p.transRef === ref && p.status !== "rejected")) {
+        return true;
+      }
+      const { data, error } = await supabase.rpc("check_duplicate_trans_ref", {
+        p_trans_ref: ref,
+      });
+      if (error) return false;
+      return Boolean(data);
     },
     [payments]
   );
 
   const submitPayment = useCallback(
-    (p: Parameters<AppActions["submitPayment"]>[0]) => {
-      if (p.transRef && checkDuplicateTransRef(p.transRef)) {
-        return { success: false, error: "สลิปนี้เคยถูกส่งแล้ว ไม่สามารถส่งซ้ำได้" };
+    async (p: Parameters<AppActions["submitPayment"]>[0]): Promise<ActionResult> => {
+      const { data, error } = await supabase.rpc("submit_payment", {
+        p_student_id: p.studentId,
+        p_round_ids: p.roundIds,
+        p_slip_data_url: p.slipDataUrl || "",
+        p_trans_ref: p.transRef ?? null,
+        p_qr_raw_payload: p.qrRawPayload ?? null,
+        p_qr_status: p.qrStatus,
+        p_detected_bank: p.detectedBank ?? null,
+        p_detected_amount: p.detectedAmount ?? null,
+      });
+
+      if (error) {
+        return { success: false, error: "ไม่สามารถบันทึกสลิปได้ กรุณาลองใหม่อีกครั้ง" };
       }
-      const newPayment: Payment = {
-        id: generateId(),
-        studentId: p.studentId,
-        roundIds: p.roundIds,
-        totalAmount: p.totalAmount,
-        slipUrl: p.slipDataUrl,
-        transRef: p.transRef,
-        qrRawPayload: p.qrRawPayload,
-        qrStatus: p.qrStatus,
-        detectedBank: p.detectedBank,
-        detectedAmount: p.detectedAmount,
-        status: "pending",
-        method: "transfer",
-        paidAt: new Date().toISOString(),
-      };
-      setPayments((prev) => [...prev, newPayment]);
+
+      const res = data as { success?: boolean; error?: string } | null;
+      if (!res?.success) {
+        return { success: false, error: res?.error || "เกิดข้อผิดพลาดในการส่งสลิป" };
+      }
+
+      await refreshData();
       return { success: true };
     },
-    [checkDuplicateTransRef]
+    [refreshData]
   );
 
-  const approvePayment = useCallback((paymentId: string) => {
-    setPayments((prev) =>
-      prev.map((p) =>
-        p.id === paymentId
-          ? { ...p, status: "approved" as const, reviewedAt: new Date().toISOString() }
-          : p
-      )
-    );
-  }, []);
+  const runAdminRpc = useCallback(
+    async (fnName: string, params: Record<string, unknown>): Promise<ActionResult> => {
+      const passcode = adminPasscodeRef.current;
+      if (!passcode) {
+        setAdminLoggedIn(false);
+        return { success: false, error: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+      }
+      const { error } = await supabase.rpc(fnName, {
+        p_passcode: passcode,
+        ...params,
+      });
+      if (error) {
+        if (error.message.includes("INVALID_PASSCODE")) {
+          adminPasscodeRef.current = "";
+          setAdminLoggedIn(false);
+          setAdminPendingSlips([]);
+          try {
+            sessionStorage.removeItem(ADMIN_SESSION_KEY);
+          } catch {
+            /* noop */
+          }
+          return { success: false, error: "รหัสผ่านแอดมินไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่" };
+        }
+        return { success: false, error: error.message || "เกิดข้อผิดพลาดในการบันทึกข้อมูล" };
+      }
+      await refreshData();
+      return { success: true };
+    },
+    [refreshData]
+  );
 
-  const rejectPayment = useCallback((paymentId: string, reason: string) => {
-    setPayments((prev) =>
-      prev.map((p) =>
-        p.id === paymentId
-          ? { ...p, status: "rejected" as const, rejectReason: reason, reviewedAt: new Date().toISOString() }
-          : p
-      )
-    );
-  }, []);
+  const approvePayment = useCallback(
+    (paymentId: string) => runAdminRpc("admin_approve_payment", { p_payment_id: paymentId }),
+    [runAdminRpc]
+  );
+
+  const rejectPayment = useCallback(
+    (paymentId: string, reason: string) =>
+      runAdminRpc("admin_reject_payment", { p_payment_id: paymentId, p_reason: reason }),
+    [runAdminRpc]
+  );
 
   const markCashPayment = useCallback(
-    (studentId: string, roundId: string) => {
-      const round = rounds.find((r) => r.id === roundId);
-      if (!round) return;
-      const newPayment: Payment = {
-        id: generateId(),
-        studentId,
-        roundIds: [roundId],
-        totalAmount: round.amount,
-        qrStatus: "bypassed",
-        status: "approved",
-        method: "cash",
-        paidAt: new Date().toISOString(),
-        reviewedAt: new Date().toISOString(),
-      };
-      setPayments((prev) => [...prev, newPayment]);
-    },
-    [rounds]
+    (studentId: string, roundId: string) =>
+      runAdminRpc("admin_mark_cash_payment", { p_student_id: studentId, p_round_id: roundId }),
+    [runAdminRpc]
   );
 
-  const addRound = useCallback((r: Omit<FeeRound, "id" | "createdAt">) => {
-    setRounds((prev) => [...prev, { ...r, id: generateId(), createdAt: new Date().toISOString() }]);
-  }, []);
+  const addRound = useCallback(
+    (r: Omit<FeeRound, "id" | "createdAt">) =>
+      runAdminRpc("admin_add_round", {
+        p_title: r.title,
+        p_amount: r.amount,
+        p_due_date: r.dueDate,
+        p_description: r.description ?? null,
+        p_status: r.status,
+      }),
+    [runAdminRpc]
+  );
 
   const removeRound = useCallback(
-    (roundId: string) => {
-      const targetRound = rounds.find((r) => r.id === roundId);
-      setRounds((prev) => prev.filter((r) => r.id !== roundId));
-      setPayments((prev) =>
-        prev
-          .map((p) => {
-            if (!p.roundIds.includes(roundId)) return p;
-            const remainingRoundIds = p.roundIds.filter((id) => id !== roundId);
-            if (remainingRoundIds.length === 0) return null;
-            const deductedAmount = targetRound ? Math.max(0, p.totalAmount - targetRound.amount) : p.totalAmount;
-            return { ...p, roundIds: remainingRoundIds, totalAmount: deductedAmount };
-          })
-          .filter((p): p is Payment => p !== null)
-      );
-    },
-    [rounds]
+    (roundId: string) => runAdminRpc("admin_remove_round", { p_round_id: roundId }),
+    [runAdminRpc]
   );
 
-  const toggleRoundStatus = useCallback((roundId: string) => {
-    setRounds((prev) =>
-      prev.map((r) =>
-        r.id === roundId
-          ? { ...r, status: r.status === "open" ? ("closed" as const) : ("open" as const) }
-          : r
-      )
-    );
-  }, []);
+  const toggleRoundStatus = useCallback(
+    (roundId: string) => runAdminRpc("admin_toggle_round_status", { p_round_id: roundId }),
+    [runAdminRpc]
+  );
 
-  const addStudent = useCallback((s: Omit<Student, "id">) => {
-    setStudents((prev) => [...prev, { ...s, id: generateId() }]);
-  }, []);
+  const addStudent = useCallback(
+    (s: Omit<Student, "id">) =>
+      runAdminRpc("admin_add_student", {
+        p_student_no: s.studentNo,
+        p_prefix: s.prefix,
+        p_first_name: s.firstName,
+        p_last_name: s.lastName,
+        p_nickname: s.nickname,
+        p_note: s.note ?? null,
+      }),
+    [runAdminRpc]
+  );
 
-  const removeStudent = useCallback((id: string) => {
-    setStudents((prev) => prev.filter((s) => s.id !== id));
-  }, []);
+  const removeStudent = useCallback(
+    (id: string) => runAdminRpc("admin_remove_student", { p_student_id: id }),
+    [runAdminRpc]
+  );
 
-  const importStudents = useCallback((list: Omit<Student, "id">[]) => {
-    const newStudents = list.map((s) => ({ ...s, id: generateId() }));
-    setStudents((prev) => [...prev, ...newStudents]);
-  }, []);
+  const importStudents = useCallback(
+    (list: Omit<Student, "id">[]) =>
+      runAdminRpc("admin_import_students", { p_students: list }),
+    [runAdminRpc]
+  );
 
-  const addExpense = useCallback((e: Omit<Expense, "id" | "createdAt">) => {
-    setExpenses((prev) => [...prev, { ...e, id: generateId(), createdAt: new Date().toISOString() }]);
-  }, []);
+  const addExpense = useCallback(
+    (e: Omit<Expense, "id" | "createdAt">) =>
+      runAdminRpc("admin_add_expense", {
+        p_title: e.title,
+        p_amount: e.amount,
+        p_expense_date: e.expenseDate,
+        p_category: e.category,
+        p_receipt_url: e.receiptUrl ?? null,
+      }),
+    [runAdminRpc]
+  );
 
-  const removeExpense = useCallback((expenseId: string) => {
-    setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
-  }, []);
+  const removeExpense = useCallback(
+    (expenseId: string) => runAdminRpc("admin_remove_expense", { p_expense_id: expenseId }),
+    [runAdminRpc]
+  );
 
-  const updateSettings = useCallback((s: Partial<AccountSettings>) => {
-    setSettings((prev) => ({ ...prev, ...s }));
-  }, []);
+  const updateSettings = useCallback(
+    async (s: Partial<AccountSettings> & { newPasscode?: string }): Promise<ActionResult> => {
+      const res = await runAdminRpc("admin_update_settings", {
+        p_bank_name: s.bankName ?? settings.bankName,
+        p_account_name: s.accountName ?? settings.accountName,
+        p_account_number: s.accountNumber ?? settings.accountNumber,
+        p_promptpay_id: s.promptpayId ?? settings.promptpayId,
+        p_qr_image_url: s.qrImageUrl ?? settings.qrImageUrl,
+        p_new_passcode: s.newPasscode?.trim() || null,
+      });
+
+      if (res.success && s.newPasscode && s.newPasscode.trim()) {
+        const nextPass = s.newPasscode.trim();
+        adminPasscodeRef.current = nextPass;
+        try {
+          sessionStorage.setItem(ADMIN_SESSION_KEY, nextPass);
+        } catch {
+          /* noop */
+        }
+        await refreshData();
+      }
+      return res;
+    },
+    [runAdminRpc, settings, refreshData]
+  );
 
   const loginAdmin = useCallback(
-    (passcode: string) => {
-      if (passcode === settings.adminPasscode) {
-        setAdminLoggedIn(true);
-        return true;
+    async (passcode: string): Promise<boolean> => {
+      const trimmed = passcode.trim();
+      if (!trimmed) return false;
+      const { data, error } = await supabase.rpc("verify_admin_passcode", {
+        p_passcode: trimmed,
+      });
+      if (error || data !== true) {
+        return false;
       }
-      return false;
+      adminPasscodeRef.current = trimmed;
+      setAdminLoggedIn(true);
+      try {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, trimmed);
+      } catch {
+        /* noop */
+      }
+      await fetchAdminPendingSlips(trimmed);
+      return true;
     },
-    [settings.adminPasscode]
+    [fetchAdminPendingSlips]
   );
 
-  const logoutAdmin = useCallback(() => setAdminLoggedIn(false), []);
+  const logoutAdmin = useCallback(() => {
+    adminPasscodeRef.current = "";
+    setAdminLoggedIn(false);
+    setAdminPendingSlips([]);
+    try {
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+      /* noop */
+    }
+  }, []);
 
   const getStudentPaymentStatus = useCallback(
     (studentId: string, roundId: string): PaymentStatus | "unpaid" => {
@@ -304,6 +643,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (relevantPayments.some((p) => p.status === "approved")) return "approved";
       if (relevantPayments.some((p) => p.status === "pending")) return "pending";
       return "unpaid";
+    },
+    [payments]
+  );
+
+  const getStudentRoundPayment = useCallback(
+    (studentId: string, roundId: string): Payment | undefined => {
+      const relevant = payments.filter(
+        (p) => p.studentId === studentId && p.roundIds.includes(roundId)
+      );
+      return (
+        relevant.find((p) => p.status === "approved") ??
+        relevant.find((p) => p.status === "pending")
+      );
     },
     [payments]
   );
@@ -334,15 +686,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const getPendingPayments = useCallback((): (Payment & { student: Student })[] => {
-    return payments
-      .filter((p) => p.status === "pending")
+    const source = isAdminLoggedIn && adminPendingSlips.length > 0
+      ? adminPendingSlips
+      : payments.filter((p) => p.status === "pending");
+
+    return source
       .map((p) => {
         const student = students.find((s) => s.id === p.studentId);
         return student ? { ...p, student } : null;
       })
       .filter((x): x is Payment & { student: Student } => x !== null)
       .sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
-  }, [payments, students]);
+  }, [isAdminLoggedIn, adminPendingSlips, payments, students]);
 
   const getRoundStats = useCallback(
     (roundId: string) => {
@@ -412,6 +767,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       settings,
       historicalLedger,
       isAdminLoggedIn,
+      isDefaultPasscode,
+      isLoading,
+      syncError,
+      lastSyncedAt,
+      refreshData,
       submitPayment,
       approvePayment,
       rejectPayment,
@@ -427,8 +787,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       loginAdmin,
       logoutAdmin,
-      resetDemoData,
       getStudentPaymentStatus,
+      getStudentRoundPayment,
       getLatestRejectedPayment,
       getUnpaidRounds,
       getPendingPayments,
@@ -447,6 +807,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       settings,
       historicalLedger,
       isAdminLoggedIn,
+      isDefaultPasscode,
+      isLoading,
+      syncError,
+      lastSyncedAt,
+      refreshData,
       submitPayment,
       approvePayment,
       rejectPayment,
@@ -462,8 +827,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       loginAdmin,
       logoutAdmin,
-      resetDemoData,
       getStudentPaymentStatus,
+      getStudentRoundPayment,
       getLatestRejectedPayment,
       getUnpaidRounds,
       getPendingPayments,

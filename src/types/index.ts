@@ -71,5 +71,4 @@ export interface AccountSettings {
   accountNumber: string;
   promptpayId: string;
   qrImageUrl: string;
-  adminPasscode: string;
 }

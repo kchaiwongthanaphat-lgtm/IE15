@@ -52,6 +52,7 @@ export default function PaymentFlow({
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
   const [qrResult, setQrResult] = useState<ParsedSlipQR | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
   const [generatedQrUrl, setGeneratedQrUrl] = useState<string>("");
@@ -131,7 +132,11 @@ export default function PaymentFlow({
         try {
           const result = await scanSlipQRCode(rawDataUrl);
           setQrResult(result);
-          if (result.found && result.transRef && checkDuplicateTransRef(result.transRef)) {
+          if (
+            result.found &&
+            result.transRef &&
+            (await checkDuplicateTransRef(result.transRef))
+          ) {
             setSubmitError("สลิปนี้เคยถูกส่งแล้ว ไม่สามารถส่งซ้ำได้");
           }
         } catch {
@@ -146,25 +151,30 @@ export default function PaymentFlow({
     [checkDuplicateTransRef]
   );
 
-  const handleSubmit = () => {
-    if (!slipPreview || submitError) return;
+  const handleSubmit = async () => {
+    if (!slipPreview || submitError || isSubmitting) return;
+    setIsSubmitting(true);
 
-    const result = submitPayment({
-      studentId: student.id,
-      roundIds: selectedRoundIds,
-      totalAmount,
-      slipDataUrl: slipPreview,
-      transRef: qrResult?.transRef,
-      qrRawPayload: qrResult?.rawPayload,
-      qrStatus: qrResult?.found ? "readable" : "unreadable",
-      detectedBank: qrResult?.bankName,
-      detectedAmount: qrResult?.amount,
-    });
+    try {
+      const result = await submitPayment({
+        studentId: student.id,
+        roundIds: selectedRoundIds,
+        totalAmount,
+        slipDataUrl: slipPreview,
+        transRef: qrResult?.transRef,
+        qrRawPayload: qrResult?.rawPayload,
+        qrStatus: qrResult?.found ? "readable" : "unreadable",
+        detectedBank: qrResult?.bankName,
+        detectedAmount: qrResult?.amount,
+      });
 
-    if (result.success) {
-      setStep("done");
-    } else {
-      setSubmitError(result.error || "เกิดข้อผิดพลาด");
+      if (result.success) {
+        setStep("done");
+      } else {
+        setSubmitError(result.error || "เกิดข้อผิดพลาด");
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -618,10 +628,20 @@ export default function PaymentFlow({
             {slipPreview && !isScanning && !submitError && (
               <button
                 onClick={handleSubmit}
-                className="w-full py-3.5 bg-emerald-600 text-white rounded-2xl font-semibold hover:bg-emerald-700 transition-all active:scale-[0.99] flex items-center justify-center gap-2 shadow-sm"
+                disabled={isSubmitting}
+                className="w-full py-3.5 bg-emerald-600 text-white rounded-2xl font-semibold hover:bg-emerald-700 transition-all active:scale-[0.99] flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
               >
-                <Check size={18} />
-                ยืนยันส่งสลิป ({formatCurrency(totalAmount)} ฿)
+                {isSubmitting ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    กำลังส่งสลิป...
+                  </>
+                ) : (
+                  <>
+                    <Check size={18} />
+                    ยืนยันส่งสลิป ({formatCurrency(totalAmount)} ฿)
+                  </>
+                )}
               </button>
             )}
             <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import BottomNav from "@/components/BottomNav";
 import { useApp } from "@/store/AppContext";
 import { formatCurrency } from "@/lib/promptpay";
@@ -12,16 +12,36 @@ import {
   CheckCircle2,
   Clock,
   AlertCircle,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import PaymentFlow from "@/components/PaymentFlow";
 
 type QuickFilter = "all" | "unpaid" | "pending" | "paid";
 
 export default function MemberPage() {
-  const { students, getUnpaidRounds, getStudentPaymentStatus, rounds, getRoundStats } = useApp();
+  const {
+    students,
+    getUnpaidRounds,
+    getStudentPaymentStatus,
+    rounds,
+    getRoundStats,
+    isLoading,
+    syncError,
+    refreshData,
+  } = useApp();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("student");
+    if (sid) {
+      const timer = setTimeout(() => setSelectedStudentId(sid), 0);
+      return () => clearTimeout(timer);
+    }
+  }, []);
 
   const openRounds = useMemo(() => rounds.filter((r) => r.status === "open"), [rounds]);
   const primaryOpenRound = openRounds[0];
@@ -228,7 +248,24 @@ export default function MemberPage() {
         </div>
 
         {/* Student List */}
-        {filteredStudents.length === 0 ? (
+        {syncError && (
+          <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5 flex items-center justify-between gap-2 text-xs text-rose-700">
+            <span>{syncError}</span>
+            <button
+              onClick={() => void refreshData()}
+              className="px-3 py-1.5 bg-white border border-rose-200 rounded-xl font-semibold flex items-center gap-1 shrink-0"
+            >
+              <RefreshCw size={12} /> ลองใหม่
+            </button>
+          </div>
+        )}
+
+        {isLoading ? (
+          <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-12 px-4">
+            <Loader2 size={28} className="mx-auto text-indigo-500 animate-spin mb-2" />
+            <p className="text-sm font-medium text-slate-600">กำลังโหลดข้อมูลห้อง...</p>
+          </div>
+        ) : filteredStudents.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-10 px-4">
             <AlertCircle size={32} className="mx-auto text-slate-300 mb-2" />
             <p className="text-sm font-medium text-slate-600">ไม่พบรายชื่อที่ค้นหา</p>
