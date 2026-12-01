@@ -9,6 +9,12 @@ import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/prompt
 import { compressImageDataUrl } from "@/lib/image";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
+  exportRoundExcel,
+  exportMonthlyExcel,
+  collectAvailableMonths,
+  formatThaiMonthLabel,
+} from "@/lib/excel-export";
+import {
   Lock,
   LogOut,
   CheckCircle2,
@@ -17,7 +23,7 @@ import {
   Eye,
   Plus,
   ClipboardCopy,
-  Download,
+  FileSpreadsheet,
   Users,
   Receipt,
   Settings,
@@ -212,6 +218,7 @@ export default function AdminPage() {
     logoutAdmin,
     rounds,
     students,
+    payments,
     expenses,
     historicalLedger,
     settings,
@@ -281,6 +288,21 @@ export default function AdminPage() {
   const [expCategory, setExpCategory] = useState("");
   const [expReceiptPreview, setExpReceiptPreview] = useState<string>("");
   const expFileRef = useRef<HTMLInputElement>(null);
+  const [exportMonth, setExportMonth] = useState<string>("");
+
+  const availableMonths = useMemo(
+    () =>
+      collectAvailableMonths(
+        rounds,
+        expenses,
+        historicalLedger,
+        lastSyncedAt ?? undefined
+      ),
+    [rounds, expenses, historicalLedger, lastSyncedAt]
+  );
+  const effectiveExportMonth = availableMonths.includes(exportMonth)
+    ? exportMonth
+    : availableMonths[0] ?? "";
 
   const pendingPayments = useMemo(() => getPendingPayments(), [getPendingPayments]);
 
@@ -353,23 +375,6 @@ export default function AdminPage() {
       if (csvFileRef.current) csvFileRef.current.value = "";
     };
     reader.readAsText(file);
-  };
-
-  const exportRoundCsv = (roundId: string, title: string) => {
-    const activeStudents = students.filter((s) => s.isActive).sort((a, b) => a.studentNo - b.studentNo);
-    let csv = "เลขที่,ชื่อ,นามสกุล,ชื่อเล่น,สถานะ\n";
-    activeStudents.forEach((s) => {
-      const st = getStudentPaymentStatus(s.id, roundId);
-      const label = st === "approved" ? "จ่ายแล้ว" : st === "pending" ? "รอตรวจ" : "ค้างจ่าย";
-      csv += `${s.studentNo},${s.firstName},${s.lastName},${s.nickname},${label}\n`;
-    });
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${title}-สรุป.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   // ============ LOGIN SCREEN ============
@@ -984,10 +989,27 @@ export default function AdminPage() {
                       {copiedRoundId === r.id ? "คัดลอกแล้ว!" : "คัดลอกส่ง LINE"}
                     </button>
                     <button
-                      onClick={() => exportRoundCsv(r.id, r.title)}
-                      className="py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                      disabled={busyKey === `xlsx-${r.id}`}
+                      onClick={async () => {
+                        setBusyKey(`xlsx-${r.id}`);
+                        try {
+                          await exportRoundExcel({
+                            round: r,
+                            rounds,
+                            students,
+                            payments,
+                            expenses,
+                            historicalLedger,
+                          });
+                        } finally {
+                          setBusyKey(null);
+                        }
+                      }}
+                      className="py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                      title="ดาวน์โหลดไฟล์ Excel (.xlsx)"
                     >
-                      <Download size={13} /> CSV
+                      <FileSpreadsheet size={13} />
+                      {busyKey === `xlsx-${r.id}` ? "กำลังสร้าง..." : "Excel"}
                     </button>
                     <button
                       onClick={() =>
@@ -1231,6 +1253,51 @@ export default function AdminPage() {
         {/* ========== TAB 4: INCOME & EXPENSES ========== */}
         {activeTab === "expenses" && (
           <>
+            {availableMonths.length > 0 && (
+              <Card>
+                <div className="text-xs font-bold text-slate-600 mb-2 flex items-center gap-1.5">
+                  <FileSpreadsheet size={14} className="text-emerald-600" />
+                  ดาวน์โหลดสรุปบัญชีรายเดือน (Excel .xlsx)
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={effectiveExportMonth}
+                    onChange={(e) => setExportMonth(e.target.value)}
+                    className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700"
+                  >
+                    {availableMonths.map((ym) => (
+                      <option key={ym} value={ym}>
+                        {formatThaiMonthLabel(ym)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={busyKey === "export-month" || !effectiveExportMonth}
+                    onClick={async () => {
+                      if (!effectiveExportMonth) return;
+                      setBusyKey("export-month");
+                      try {
+                        await exportMonthlyExcel({
+                          yearMonth: effectiveExportMonth,
+                          rounds,
+                          students,
+                          payments,
+                          expenses,
+                          historicalLedger,
+                        });
+                      } finally {
+                        setBusyKey(null);
+                      }
+                    }}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                  >
+                    <FileSpreadsheet size={14} />
+                    {busyKey === "export-month" ? "กำลังโหลด..." : "โหลด Excel"}
+                  </button>
+                </div>
+              </Card>
+            )}
+
             <Card>
               <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl mb-4">
                 <button

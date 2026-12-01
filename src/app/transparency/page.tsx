@@ -8,6 +8,12 @@ import StatusBadge from "@/components/StatusBadge";
 import { useApp } from "@/store/AppContext";
 import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/promptpay";
 import {
+  exportRoundExcel,
+  exportMonthlyExcel,
+  collectAvailableMonths,
+  formatThaiMonthLabel,
+} from "@/lib/excel-export";
+import {
   Wallet,
   TrendingUp,
   TrendingDown,
@@ -21,6 +27,7 @@ import {
   Loader2,
   ArrowUpRight,
   Clock,
+  FileSpreadsheet,
 } from "lucide-react";
 
 export default function TransparencyPage() {
@@ -55,6 +62,22 @@ export default function TransparencyPage() {
   const [showRecent, setShowRecent] = useState(true);
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [selectedExportMonth, setSelectedExportMonth] = useState<string>("");
+
+  const availableMonths = useMemo(
+    () =>
+      collectAvailableMonths(
+        rounds,
+        expenses,
+        historicalLedger,
+        lastSyncedAt ?? undefined
+      ),
+    [rounds, expenses, historicalLedger, lastSyncedAt]
+  );
+  const effectiveExportMonth = availableMonths.includes(selectedExportMonth)
+    ? selectedExportMonth
+    : availableMonths[0] ?? "";
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -255,28 +278,55 @@ export default function TransparencyPage() {
             </div>
           ) : (
             <>
-              {/* Round Pills */}
-              <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3">
-                {rounds.map((r) => (
+              {/* Round Pills + Excel Export */}
+              <div className="flex items-center justify-between gap-2 pb-2 mb-3">
+                <div className="flex gap-1.5 overflow-x-auto flex-1">
+                  {rounds.map((r) => (
+                    <button
+                      key={r.id}
+                      onClick={() => setSelectedRoundId(r.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 ${
+                        effectiveRoundId === r.id
+                          ? "bg-indigo-600 text-white shadow-xs"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {r.status === "open" && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            effectiveRoundId === r.id ? "bg-emerald-300" : "bg-emerald-500"
+                          }`}
+                        />
+                      )}
+                      {r.title}
+                    </button>
+                  ))}
+                </div>
+                {activeRound && (
                   <button
-                    key={r.id}
-                    onClick={() => setSelectedRoundId(r.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 ${
-                      effectiveRoundId === r.id
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
+                    disabled={exportingKey === "round"}
+                    onClick={async () => {
+                      setExportingKey("round");
+                      try {
+                        await exportRoundExcel({
+                          round: activeRound,
+                          rounds,
+                          students,
+                          payments,
+                          expenses,
+                          historicalLedger,
+                        });
+                      } finally {
+                        setExportingKey(null);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                    title="ดาวน์โหลดไฟล์ Excel ของรอบนี้"
                   >
-                    {r.status === "open" && (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          effectiveRoundId === r.id ? "bg-emerald-300" : "bg-emerald-500"
-                        }`}
-                      />
-                    )}
-                    {r.title}
+                    <FileSpreadsheet size={13} />
+                    {exportingKey === "round" ? "กำลังสร้าง..." : "Excel"}
                   </button>
-                ))}
+                )}
               </div>
 
               {/* Progress Bar + Baht Breakdown */}
@@ -476,6 +526,45 @@ export default function TransparencyPage() {
 
           {showExpenses && (
             <div className="mt-3 divide-y divide-slate-100">
+              {/* Monthly Excel Download Bar */}
+              {availableMonths.length > 0 && (
+                <div className="pb-3 flex items-center gap-2">
+                  <select
+                    value={effectiveExportMonth}
+                    onChange={(e) => setSelectedExportMonth(e.target.value)}
+                    className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  >
+                    {availableMonths.map((ym) => (
+                      <option key={ym} value={ym}>
+                        {formatThaiMonthLabel(ym)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={exportingKey === "month" || !effectiveExportMonth}
+                    onClick={async () => {
+                      if (!effectiveExportMonth) return;
+                      setExportingKey("month");
+                      try {
+                        await exportMonthlyExcel({
+                          yearMonth: effectiveExportMonth,
+                          rounds,
+                          students,
+                          payments,
+                          expenses,
+                          historicalLedger,
+                        });
+                      } finally {
+                        setExportingKey(null);
+                      }
+                    }}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 shadow-xs"
+                  >
+                    <FileSpreadsheet size={14} />
+                    {exportingKey === "month" ? "กำลังโหลด..." : "โหลด Excel เดือนนี้"}
+                  </button>
+                </div>
+              )}
               {liveIncomeEntries.map((entry) => (
                 <div key={entry.id} className="flex items-center justify-between py-2.5">
                   <div className="min-w-0 pr-2">
