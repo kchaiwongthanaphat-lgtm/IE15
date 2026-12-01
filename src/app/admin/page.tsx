@@ -1,0 +1,1333 @@
+"use client";
+
+import { useState, useRef, useMemo } from "react";
+import BottomNav from "@/components/BottomNav";
+import Card from "@/components/Card";
+import { useApp } from "@/store/AppContext";
+import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/promptpay";
+import { compressImageDataUrl } from "@/lib/image";
+import { copyToClipboard } from "@/lib/clipboard";
+import { INITIAL_SETTINGS } from "@/data/seed";
+import {
+  Lock,
+  LogOut,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Eye,
+  Plus,
+  ClipboardCopy,
+  Download,
+  Users,
+  Receipt,
+  Settings,
+  CreditCard,
+  Banknote,
+  QrCode,
+  Image as ImageIcon,
+  Trash2,
+  Upload,
+  RotateCcw,
+  Search,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+
+type Tab = "queue" | "rounds" | "members" | "expenses" | "settings";
+type RoundPanel = "create" | "cash" | null;
+
+export default function AdminPage() {
+  const app = useApp();
+  const {
+    isAdminLoggedIn,
+    loginAdmin,
+    logoutAdmin,
+    rounds,
+    students,
+    expenses,
+    settings,
+    getPendingPayments,
+    getRoundStats,
+    approvePayment,
+    rejectPayment,
+    markCashPayment,
+    addRound,
+    removeRound,
+    toggleRoundStatus,
+    addStudent,
+    removeStudent,
+    importStudents,
+    addExpense,
+    removeExpense,
+    updateSettings,
+    resetDemoData,
+    generateLineSummary,
+    getStudentPaymentStatus,
+  } = app;
+
+  const [passcode, setPasscode] = useState("");
+  const [loginError, setLoginError] = useState(false);
+  const [activeTab, setActiveTab] = useState<Tab>("queue");
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [viewSlip, setViewSlip] = useState<string | null>(null);
+  const [copiedRoundId, setCopiedRoundId] = useState<string | null>(null);
+
+  // Rounds tab UI
+  const [openRoundPanel, setOpenRoundPanel] = useState<RoundPanel>(null);
+  const [newRoundTitle, setNewRoundTitle] = useState("");
+  const [newRoundAmount, setNewRoundAmount] = useState("");
+  const [newRoundDue, setNewRoundDue] = useState("");
+  const [newRoundDesc, setNewRoundDesc] = useState("");
+  const [roundToast, setRoundToast] = useState("");
+  const [confirmDeleteRoundId, setConfirmDeleteRoundId] = useState<string | null>(null);
+
+  // Cash payment
+  const [cashRoundId, setCashRoundId] = useState("");
+  const [cashStudentSearch, setCashStudentSearch] = useState("");
+
+  // Members tab UI
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [newPrefix, setNewPrefix] = useState("นาย");
+  const [newFirstName, setNewFirstName] = useState("");
+  const [newLastName, setNewLastName] = useState("");
+  const [newNickname, setNewNickname] = useState("");
+  const [newNote, setNewNote] = useState("");
+  const [importMsg, setImportMsg] = useState("");
+  const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
+  const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const csvFileRef = useRef<HTMLInputElement>(null);
+
+  // Expenses form
+  const [expTitle, setExpTitle] = useState("");
+  const [expAmount, setExpAmount] = useState("");
+  const [expDate, setExpDate] = useState("");
+  const [expCategory, setExpCategory] = useState("");
+  const [expReceiptPreview, setExpReceiptPreview] = useState<string>("");
+  const expFileRef = useRef<HTMLInputElement>(null);
+
+  // Settings form
+  const [settBankName, setSettBankName] = useState(settings.bankName);
+  const [settAccountName, setSettAccountName] = useState(settings.accountName);
+  const [settAccountNumber, setSettAccountNumber] = useState(settings.accountNumber);
+  const [settPromptpayId, setSettPromptpayId] = useState(settings.promptpayId);
+  const [settPasscode, setSettPasscode] = useState(settings.adminPasscode);
+  const [settQrPreview, setSettQrPreview] = useState(settings.qrImageUrl);
+  const qrFileRef = useRef<HTMLInputElement>(null);
+  const [settingsSaved, setSettingsSaved] = useState(false);
+
+  const pendingPayments = useMemo(() => getPendingPayments(), [getPendingPayments]);
+
+  const showToast = (msg: string) => {
+    setRoundToast(msg);
+    setTimeout(() => setRoundToast(""), 2500);
+  };
+
+  const handleCsvImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = (ev.target?.result as string) || "";
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const maxNo = students.reduce((max, s) => Math.max(max, s.studentNo), 0);
+      let nextNo = maxNo + 1;
+
+      const parsed = lines
+        .filter((line) => !line.startsWith("คำนำหน้า") && !line.startsWith(","))
+        .map((line) => {
+          const cols = line.split(",").map((c) => c.trim());
+          if (cols.length < 2 || !cols[1]) return null;
+          return {
+            studentNo: nextNo++,
+            prefix: cols[0] || "",
+            firstName: cols[1] || "",
+            lastName: cols[2] || "",
+            nickname: cols[3] || cols[1] || "",
+            note: cols[4] || undefined,
+            isActive: true,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (parsed.length > 0) {
+        importStudents(parsed);
+        setImportMsg(`นำเข้าสมาชิกเพิ่ม ${parsed.length} คนเรียบร้อย`);
+        setTimeout(() => setImportMsg(""), 3000);
+      } else {
+        setImportMsg("ไม่พบข้อมูลรายชื่อที่ถูกต้องในไฟล์ CSV");
+        setTimeout(() => setImportMsg(""), 3000);
+      }
+      if (csvFileRef.current) csvFileRef.current.value = "";
+    };
+    reader.readAsText(file);
+  };
+
+  const exportRoundCsv = (roundId: string, title: string) => {
+    const activeStudents = students.filter((s) => s.isActive).sort((a, b) => a.studentNo - b.studentNo);
+    let csv = "เลขที่,ชื่อ,นามสกุล,ชื่อเล่น,สถานะ\n";
+    activeStudents.forEach((s) => {
+      const st = getStudentPaymentStatus(s.id, roundId);
+      const label = st === "approved" ? "จ่ายแล้ว" : st === "pending" ? "รอตรวจ" : "ค้างจ่าย";
+      csv += `${s.studentNo},${s.firstName},${s.lastName},${s.nickname},${label}\n`;
+    });
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title}-สรุป.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // ============ LOGIN SCREEN ============
+  if (!isAdminLoggedIn) {
+    return (
+      <div className="min-h-screen pb-24 flex flex-col items-center justify-center px-6">
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-7 w-full">
+          <div className="text-center mb-6">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-indigo-50 flex items-center justify-center mb-3">
+              <Lock size={28} className="text-indigo-600" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900">เข้าสู่ระบบเหรัญญิก</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              กรอกรหัสผ่านเพื่อตรวจสลิปและจัดการรอบเก็บเงิน
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                รหัสผ่าน{settings.adminPasscode === "123456" ? " (ค่าเริ่มต้น: 123456)" : ""}
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="••••••"
+                value={passcode}
+                onChange={(e) => {
+                  setPasscode(e.target.value);
+                  setLoginError(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !loginAdmin(passcode)) setLoginError(true);
+                }}
+                className={`w-full text-center text-xl tracking-[0.4em] py-3.5 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${
+                  loginError ? "border-rose-400 bg-rose-50/40" : "border-slate-200"
+                }`}
+              />
+            </div>
+            {loginError && (
+              <p className="text-xs text-rose-600 font-medium text-center">
+                รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่
+              </p>
+            )}
+            <button
+              onClick={() => {
+                if (!loginAdmin(passcode)) setLoginError(true);
+              }}
+              className="w-full py-3.5 bg-indigo-600 text-white rounded-2xl font-semibold hover:bg-indigo-700 transition-colors shadow-sm"
+            >
+              เข้าสู่ระบบ
+            </button>
+          </div>
+        </div>
+        <BottomNav />
+      </div>
+    );
+  }
+
+  const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
+    { id: "queue", label: "ตรวจสลิป", icon: CreditCard },
+    { id: "rounds", label: "รอบเก็บเงิน", icon: Banknote },
+    { id: "members", label: "สมาชิก", icon: Users },
+    { id: "expenses", label: "รายจ่าย", icon: Receipt },
+    { id: "settings", label: "ตั้งค่า", icon: Settings },
+  ];
+
+  const filteredMembers = students
+    .filter((s) => s.isActive)
+    .filter((s) => {
+      if (!memberSearch.trim()) return true;
+      const q = memberSearch.trim().toLowerCase();
+      return (
+        s.studentNo.toString().includes(q) ||
+        s.firstName.toLowerCase().includes(q) ||
+        s.lastName.toLowerCase().includes(q) ||
+        s.nickname.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => a.studentNo - b.studentNo);
+
+  return (
+    <div className="min-h-screen pb-24">
+      {/* Admin Top Header */}
+      <div className="bg-white border-b border-slate-200/80 px-4 pt-5 pb-3 sticky top-0 z-20">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">🛡️ แอดมิน</h1>
+            <p className="text-xs text-slate-500">
+              รอตรวจ {pendingPayments.length} สลิป · {rounds.length} รอบเก็บเงิน
+            </p>
+          </div>
+          <button
+            onClick={logoutAdmin}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600 transition-colors"
+          >
+            <LogOut size={14} /> ออก
+          </button>
+        </div>
+
+        {/* Clean Tab Bar */}
+        <div className="flex gap-1 overflow-x-auto pb-0.5">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all whitespace-nowrap ${
+                activeTab === tab.id
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              <tab.icon size={14} />
+              {tab.label}
+              {tab.id === "queue" && pendingPayments.length > 0 && (
+                <span
+                  className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    activeTab === "queue" ? "bg-white text-indigo-600" : "bg-rose-500 text-white"
+                  }`}
+                >
+                  {pendingPayments.length}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="px-4 py-4 space-y-4">
+        {/* ========== TAB 1: APPROVAL QUEUE ========== */}
+        {activeTab === "queue" && (
+          <>
+            {pendingPayments.length === 0 ? (
+              <Card className="text-center py-12">
+                <div className="w-16 h-16 mx-auto rounded-full bg-emerald-50 flex items-center justify-center mb-3">
+                  <CheckCircle2 size={34} className="text-emerald-500" />
+                </div>
+                <p className="text-base font-bold text-slate-800">ไม่มีสลิปรอตรวจสอบ</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  เมื่อเพื่อนส่งสลิปเข้ามา รายการจะปรากฏที่นี่ทันที
+                </p>
+              </Card>
+            ) : (
+              pendingPayments.map((p) => {
+                const roundNames = p.roundIds
+                  .map((rid) => rounds.find((r) => r.id === rid)?.title)
+                  .filter(Boolean)
+                  .join(", ");
+
+                return (
+                  <Card key={p.id}>
+                    <div className="flex items-start justify-between mb-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 font-bold text-sm flex items-center justify-center">
+                          {p.student.studentNo}
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-slate-900">
+                            {p.student.firstName} {p.student.lastName}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {p.student.nickname}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-lg font-bold text-indigo-600">
+                          {formatCurrency(p.totalAmount)} ฿
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatThaiDateTime(p.paidAt)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-xs font-medium text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl mb-2.5">
+                      รายการ: <span className="font-bold text-slate-800">{roundNames}</span>
+                    </div>
+
+                    {/* QR Status */}
+                    <div className="mb-3 space-y-1.5">
+                      {p.qrStatus === "readable" ? (
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+                          <CheckCircle2 size={15} className="shrink-0" />
+                          <span>
+                            QR ผ่าน (ไม่ซ้ำ)
+                            {p.detectedBank ? ` · ${p.detectedBank}` : ""}
+                            {p.detectedAmount !== undefined
+                              ? ` · ยอด ${formatCurrency(p.detectedAmount)} ฿`
+                              : ""}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+                          <AlertTriangle size={15} className="shrink-0" />
+                          <span>อ่าน QR ไม่ได้ — โปรดตรวจรูปสลิปด้วยตาเปล่า</span>
+                        </div>
+                      )}
+                      {p.detectedAmount !== undefined &&
+                        Math.abs(p.detectedAmount - p.totalAmount) > 0.01 && (
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 p-2.5 rounded-xl">
+                            <AlertTriangle size={15} className="shrink-0" />
+                            <span>
+                              ยอดเงินใน QR ({formatCurrency(p.detectedAmount)} ฿) ไม่ตรงกับยอดแจ้ง ({formatCurrency(p.totalAmount)} ฿)
+                            </span>
+                          </div>
+                        )}
+                    </div>
+
+                    {p.slipUrl && (
+                      <button
+                        onClick={() => setViewSlip(p.slipUrl!)}
+                        className="w-full mb-3 relative group rounded-2xl overflow-hidden border border-slate-200 bg-slate-50"
+                      >
+                        <img
+                          src={p.slipUrl}
+                          alt="สลิป"
+                          className="w-full max-h-60 object-contain"
+                        />
+                        <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-medium flex items-center gap-1">
+                          <Eye size={12} /> กดเพื่อขยาย
+                        </div>
+                      </button>
+                    )}
+
+                    {rejectId === p.id ? (
+                      <div className="space-y-2 bg-rose-50/50 p-3 rounded-2xl border border-rose-200">
+                        <input
+                          type="text"
+                          placeholder="ระบุเหตุผลที่ปฏิเสธ เช่น ยอดไม่ตรง, สลิปผิดใบ"
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-rose-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-200"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              rejectPayment(p.id, rejectReason);
+                              setRejectId(null);
+                              setRejectReason("");
+                            }}
+                            className="flex-1 py-2.5 bg-rose-600 text-white rounded-xl text-sm font-semibold"
+                          >
+                            ยืนยันปฏิเสธ
+                          </button>
+                          <button
+                            onClick={() => {
+                              setRejectId(null);
+                              setRejectReason("");
+                            }}
+                            className="px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-600"
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex gap-2.5">
+                        <button
+                          onClick={() => approvePayment(p.id)}
+                          className="flex-1 py-3 bg-emerald-600 text-white rounded-2xl text-sm font-semibold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5 shadow-xs"
+                        >
+                          <CheckCircle2 size={17} /> อนุมัติยอดนี้
+                        </button>
+                        <button
+                          onClick={() => setRejectId(p.id)}
+                          className="flex-1 py-3 bg-rose-50 text-rose-600 border border-rose-200 rounded-2xl text-sm font-semibold hover:bg-rose-100 transition-colors flex items-center justify-center gap-1.5"
+                        >
+                          <XCircle size={17} /> ปฏิเสธ
+                        </button>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })
+            )}
+          </>
+        )}
+
+        {/* ========== TAB 2: ROUNDS (CLEAN & UNCLUTTERED) ========== */}
+        {activeTab === "rounds" && (
+          <>
+            {/* Quick Action Buttons */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                onClick={() =>
+                  setOpenRoundPanel(openRoundPanel === "create" ? null : "create")
+                }
+                className={`py-3 px-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+                  openRoundPanel === "create"
+                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                    : "bg-white text-indigo-600 border-indigo-200 hover:bg-indigo-50"
+                }`}
+              >
+                <Plus size={16} /> สร้างรอบเก็บเงินใหม่
+              </button>
+              <button
+                onClick={() => {
+                  const next = openRoundPanel === "cash" ? null : "cash";
+                  setOpenRoundPanel(next);
+                  if (next === "cash" && !cashRoundId) {
+                    const firstOpen = rounds.find((r) => r.status === "open");
+                    if (firstOpen) setCashRoundId(firstOpen.id);
+                  }
+                }}
+                className={`py-3 px-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+                  openRoundPanel === "cash"
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                    : "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                }`}
+              >
+                <Banknote size={16} /> รับเงินสดหน้าห้อง
+              </button>
+            </div>
+
+            {roundToast && (
+              <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-2xl flex items-center gap-2">
+                <CheckCircle2 size={15} /> {roundToast}
+              </div>
+            )}
+
+            {/* Panel 1: Create Round */}
+            {openRoundPanel === "create" && (
+              <Card className="border-indigo-200 bg-indigo-50/20">
+                <div className="text-sm font-bold text-slate-800 mb-3">
+                  ➕ สร้างรอบเก็บเงินใหม่
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      ชื่อรอบเก็บเงิน *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="เช่น เงินเก็บมกราคม หรือ ค่าชีทสอบ"
+                      value={newRoundTitle}
+                      onChange={(e) => setNewRoundTitle(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        ยอดต่อคน (บาท) *
+                      </label>
+                      <input
+                        type="number"
+                        placeholder="100"
+                        value={newRoundAmount}
+                        onChange={(e) => setNewRoundAmount(e.target.value)}
+                        className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        วันครบกำหนด
+                      </label>
+                      <input
+                        type="date"
+                        value={newRoundDue}
+                        onChange={(e) => setNewRoundDue(e.target.value)}
+                        className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      รายละเอียดเพิ่มเติม (ไม่บังคับ)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="เช่น เก็บค่าเอกสารประกอบการเรียน"
+                      value={newRoundDesc}
+                      onChange={(e) => setNewRoundDesc(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+                  <button
+                    onClick={() => {
+                      const amt = parseFloat(newRoundAmount);
+                      if (!newRoundTitle.trim() || isNaN(amt) || amt <= 0) return;
+                      addRound({
+                        title: newRoundTitle.trim(),
+                        amount: amt,
+                        dueDate: newRoundDue || new Date().toISOString().slice(0, 10),
+                        description: newRoundDesc.trim() || undefined,
+                        status: "open",
+                      });
+                      setNewRoundTitle("");
+                      setNewRoundAmount("");
+                      setNewRoundDue("");
+                      setNewRoundDesc("");
+                      setOpenRoundPanel(null);
+                      showToast("สร้างรอบเก็บเงินใหม่เรียบร้อยแล้ว");
+                    }}
+                    disabled={!newRoundTitle.trim() || !newRoundAmount || parseFloat(newRoundAmount) <= 0}
+                    className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-40"
+                  >
+                    บันทึกรอบเก็บเงิน
+                  </button>
+                </div>
+              </Card>
+            )}
+
+            {/* Panel 2: Cash Payment */}
+            {openRoundPanel === "cash" && (
+              <Card className="border-emerald-200 bg-emerald-50/20">
+                <div className="text-sm font-bold text-slate-800 mb-3">
+                  💵 บันทึกเพื่อนจ่ายเงินสด
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      1. เลือกรอบที่จ่าย
+                    </label>
+                    <select
+                      value={cashRoundId}
+                      onChange={(e) => setCashRoundId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    >
+                      <option value="">-- เลือกรอบเก็บเงิน --</option>
+                      {rounds
+                        .filter((r) => r.status === "open")
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.title} ({formatCurrency(r.amount)} ฿)
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      2. พิมพ์ชื่อหรือเลขที่เพื่อน
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="เช่น 23 หรือ เมเบิ้ล"
+                      value={cashStudentSearch}
+                      onChange={(e) => setCashStudentSearch(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                  {cashRoundId && cashStudentSearch && (
+                    <div className="max-h-44 overflow-y-auto space-y-1.5">
+                      {students
+                        .filter((s) => {
+                          const q = cashStudentSearch.toLowerCase();
+                          return (
+                            s.isActive &&
+                            getStudentPaymentStatus(s.id, cashRoundId) === "unpaid" &&
+                            (s.studentNo.toString().includes(q) ||
+                              s.firstName.toLowerCase().includes(q) ||
+                              s.lastName.toLowerCase().includes(q) ||
+                              s.nickname.toLowerCase().includes(q))
+                          );
+                        })
+                        .map((s) => (
+                          <button
+                            key={s.id}
+                            onClick={() => {
+                              markCashPayment(s.id, cashRoundId);
+                              setCashStudentSearch("");
+                              showToast(`บันทึก ${s.firstName} (${s.nickname}) จ่ายเงินสดเรียบร้อย`);
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-emerald-50 hover:border-emerald-300 flex items-center justify-between"
+                          >
+                            <span className="truncate pr-2">
+                              {s.studentNo}. {s.firstName} {s.lastName} ({s.nickname})
+                            </span>
+                            <span className="text-xs font-bold text-emerald-600 shrink-0">
+                              + รับเงินสด
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              </Card>
+            )}
+
+            {/* Section Title */}
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                รายการรอบเก็บเงินทั้งหมด ({rounds.length})
+              </span>
+              <span className="text-[11px] text-slate-400">กดที่ป้ายสถานะเพื่อเปิด/ปิดรับเงิน</span>
+            </div>
+
+            {/* Round Cards */}
+            {rounds.map((r) => {
+              const st = getRoundStats(r.id);
+              const pct = st.total > 0 ? Math.round((st.paid / st.total) * 100) : 0;
+              const isConfirmingDelete = confirmDeleteRoundId === r.id;
+
+              return (
+                <Card key={r.id}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-base font-bold text-slate-900 truncate">{r.title}</span>
+                        {r.isHistorical && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-medium shrink-0">
+                            ย้อนหลัง
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        <span className="font-semibold text-indigo-600">
+                          {formatCurrency(r.amount)} ฿/คน
+                        </span>{" "}
+                        · ครบกำหนด {formatThaiDate(r.dueDate)}
+                      </div>
+                      {r.description && (
+                        <div className="text-xs text-slate-400 mt-1">{r.description}</div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => toggleRoundStatus(r.id)}
+                      className={`text-xs px-3 py-1 rounded-full font-semibold shrink-0 transition-colors ${
+                        r.status === "open"
+                          ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                          : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                      }`}
+                    >
+                      {r.status === "open" ? "● เปิดรับเงิน" : "ปิดรอบแล้ว"}
+                    </button>
+                  </div>
+
+                  {/* Mini progress */}
+                  <div className="mt-3">
+                    <div className="flex justify-between text-[11px] text-slate-500 mb-1">
+                      <span>
+                        จ่ายแล้ว <strong className="text-emerald-600">{st.paid}</strong> · รอตรวจ{" "}
+                        <strong className="text-amber-600">{st.pending}</strong> · ค้าง{" "}
+                        <strong className="text-rose-600">{st.unpaid}</strong> / {st.total} คน
+                      </span>
+                      <span className="font-bold text-slate-700">{pct}%</span>
+                    </div>
+                    <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 rounded-full transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick Actions directly on the Round Card */}
+                  <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2">
+                    <button
+                      onClick={async () => {
+                        const ok = await copyToClipboard(generateLineSummary(r.id));
+                        if (ok) {
+                          setCopiedRoundId(r.id);
+                          setTimeout(() => setCopiedRoundId(null), 2000);
+                        }
+                      }}
+                      className="flex-1 py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <ClipboardCopy size={13} />
+                      {copiedRoundId === r.id ? "คัดลอกแล้ว!" : "คัดลอกส่ง LINE"}
+                    </button>
+                    <button
+                      onClick={() => exportRoundCsv(r.id, r.title)}
+                      className="py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                      <Download size={13} /> CSV
+                    </button>
+                    <button
+                      onClick={() =>
+                        setConfirmDeleteRoundId(isConfirmingDelete ? null : r.id)
+                      }
+                      className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors"
+                      title="ลบรอบเก็บเงิน"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+
+                  {isConfirmingDelete && (
+                    <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-2">
+                      <span className="text-xs text-rose-700 font-semibold">
+                        ยืนยันลบรอบ &quot;{r.title}&quot;?
+                      </span>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button
+                          onClick={() => {
+                            removeRound(r.id);
+                            setConfirmDeleteRoundId(null);
+                            if (cashRoundId === r.id) setCashRoundId("");
+                            showToast(`ลบรอบ "${r.title}" เรียบร้อย`);
+                          }}
+                          className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700"
+                        >
+                          ลบเลย
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeleteRoundId(null)}
+                          className="px-3 py-1.5 bg-white text-slate-600 rounded-lg text-xs font-medium border border-slate-200"
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </>
+        )}
+
+        {/* ========== TAB 3: MEMBERS ========== */}
+        {activeTab === "members" && (
+          <>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowAddMember(!showAddMember)}
+                className="flex-1 py-2.5 px-3 bg-white border border-indigo-200 text-indigo-600 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-indigo-50"
+              >
+                <Plus size={15} /> เพิ่มสมาชิกใหม่
+                {showAddMember ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
+              <input
+                ref={csvFileRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={handleCsvImport}
+              />
+              <button
+                onClick={() => csvFileRef.current?.click()}
+                className="py-2.5 px-4 bg-white border border-slate-200 text-slate-700 rounded-2xl text-xs font-bold flex items-center gap-1.5 hover:bg-slate-100"
+              >
+                <Upload size={14} /> Import CSV
+              </button>
+            </div>
+
+            {importMsg && (
+              <div className="text-xs font-medium bg-indigo-50 border border-indigo-200 text-indigo-700 px-3.5 py-2.5 rounded-xl">
+                {importMsg}
+              </div>
+            )}
+
+            {showAddMember && (
+              <Card>
+                <div className="text-sm font-bold text-slate-800 mb-3">เพิ่มรายชื่อนักเรียน</div>
+                <div className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <select
+                      value={newPrefix}
+                      onChange={(e) => setNewPrefix(e.target.value)}
+                      className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                    >
+                      <option value="นาย">นาย</option>
+                      <option value="นางสาว">นางสาว</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="ชื่อจริง *"
+                      value={newFirstName}
+                      onChange={(e) => setNewFirstName(e.target.value)}
+                      className="flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                    />
+                    <input
+                      type="text"
+                      placeholder="นามสกุล"
+                      value={newLastName}
+                      onChange={(e) => setNewLastName(e.target.value)}
+                      className="flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="ชื่อเล่น"
+                      value={newNickname}
+                      onChange={(e) => setNewNickname(e.target.value)}
+                      className="flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                    />
+                    <input
+                      type="text"
+                      placeholder="หมายเหตุ (เช่น เจ้าของบัญชีห้อง)"
+                      value={newNote}
+                      onChange={(e) => setNewNote(e.target.value)}
+                      className="flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                    />
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (!newFirstName.trim()) return;
+                      const maxNo = students.reduce((max, s) => Math.max(max, s.studentNo), 0);
+                      addStudent({
+                        studentNo: maxNo + 1,
+                        prefix: newPrefix,
+                        firstName: newFirstName.trim(),
+                        lastName: newLastName.trim(),
+                        nickname: newNickname.trim() || newFirstName.trim(),
+                        note: newNote.trim() || undefined,
+                        isActive: true,
+                      });
+                      setNewFirstName("");
+                      setNewLastName("");
+                      setNewNickname("");
+                      setNewNote("");
+                      setShowAddMember(false);
+                    }}
+                    disabled={!newFirstName.trim()}
+                    className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 disabled:opacity-40"
+                  >
+                    บันทึกสมาชิก
+                  </button>
+                </div>
+              </Card>
+            )}
+
+            <Card>
+              <div className="flex items-center justify-between mb-3">
+                <div className="text-sm font-bold text-slate-800">
+                  รายชื่อสมาชิก ({filteredMembers.length} คน)
+                </div>
+              </div>
+              <div className="relative mb-3">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="ค้นหารายชื่อ..."
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs"
+                />
+              </div>
+              <div className="divide-y divide-slate-100 max-h-[55vh] overflow-y-auto">
+                {filteredMembers.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between py-2.5 px-1"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center shrink-0">
+                        {s.studentNo}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-800 truncate">
+                          {s.firstName} {s.lastName}
+                          {s.note && (
+                            <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/70">
+                              {s.note}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {s.nickname}
+                        </div>
+                      </div>
+                    </div>
+                    {confirmDeleteStudentId === s.id ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => {
+                            removeStudent(s.id);
+                            setConfirmDeleteStudentId(null);
+                          }}
+                          className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold"
+                        >
+                          ลบ
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeleteStudentId(null)}
+                          className="px-2 py-1 bg-slate-100 text-slate-600 rounded-lg text-[11px] font-medium"
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDeleteStudentId(s.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
+                        title="ลบสมาชิก"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </>
+        )}
+
+        {/* ========== TAB 4: EXPENSES ========== */}
+        {activeTab === "expenses" && (
+          <>
+            <Card>
+              <div className="text-sm font-bold text-slate-800 mb-3">บันทึกรายจ่ายของห้อง</div>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    ชื่อรายการที่เบิกจ่าย *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="เช่น ค่ากระดาษ A4 / ค่าอุปกรณ์จัดบอร์ด"
+                    value={expTitle}
+                    onChange={(e) => setExpTitle(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      จำนวนเงิน (บาท) *
+                    </label>
+                    <input
+                      type="number"
+                      placeholder="0"
+                      value={expAmount}
+                      onChange={(e) => setExpAmount(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      วันที่จ่าย
+                    </label>
+                    <input
+                      type="date"
+                      value={expDate}
+                      onChange={(e) => setExpDate(e.target.value)}
+                      className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    หมวดหมู่
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="เช่น อุปกรณ์, เอกสาร, กิจกรรม"
+                    value={expCategory}
+                    onChange={(e) => setExpCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                  />
+                </div>
+                <input
+                  ref={expFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = async (ev) => {
+                      const compressed = await compressImageDataUrl(
+                        ev.target?.result as string,
+                        1000,
+                        0.75
+                      );
+                      setExpReceiptPreview(compressed);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+                <button
+                  onClick={() => expFileRef.current?.click()}
+                  className="w-full py-2.5 border border-dashed border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <ImageIcon size={15} className="text-indigo-600" />
+                  {expReceiptPreview ? "เปลี่ยนรูปใบเสร็จ" : "แนบรูปใบเสร็จ (ไม่บังคับ)"}
+                </button>
+                {expReceiptPreview && (
+                  <img
+                    src={expReceiptPreview}
+                    alt="ใบเสร็จ"
+                    className="w-full max-h-40 object-contain rounded-xl border border-slate-200"
+                  />
+                )}
+                <button
+                  onClick={() => {
+                    if (!expTitle || !expAmount) return;
+                    addExpense({
+                      title: expTitle,
+                      amount: parseFloat(expAmount),
+                      expenseDate: expDate || new Date().toISOString().slice(0, 10),
+                      category: expCategory || "ทั่วไป",
+                      receiptUrl: expReceiptPreview || undefined,
+                    });
+                    setExpTitle("");
+                    setExpAmount("");
+                    setExpDate("");
+                    setExpCategory("");
+                    setExpReceiptPreview("");
+                  }}
+                  disabled={!expTitle || !expAmount}
+                  className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-40"
+                >
+                  บันทึกรายจ่าย
+                </button>
+              </div>
+            </Card>
+
+            {expenses.length > 0 && (
+              <Card>
+                <div className="text-sm font-bold text-slate-800 mb-2">
+                  รายการรายจ่ายที่บันทึกแล้ว ({expenses.length})
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {expenses.map((exp) => (
+                    <div key={exp.id} className="flex items-center justify-between py-2.5">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-800">{exp.title}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatThaiDate(exp.expenseDate)} · {exp.category}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-bold text-rose-600">
+                          -{formatCurrency(exp.amount)} ฿
+                        </span>
+                        {exp.receiptUrl && (
+                          <button
+                            onClick={() => setViewSlip(exp.receiptUrl!)}
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200"
+                            title="ดูใบเสร็จ"
+                          >
+                            <Eye size={14} className="text-slate-600" />
+                          </button>
+                        )}
+                        {confirmDeleteExpenseId === exp.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => {
+                                removeExpense(exp.id);
+                                setConfirmDeleteExpenseId(null);
+                              }}
+                              className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold"
+                            >
+                              ลบ
+                            </button>
+                            <button
+                              onClick={() => setConfirmDeleteExpenseId(null)}
+                              className="px-2 py-1 bg-slate-100 text-slate-600 rounded-lg text-[11px] font-medium"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => setConfirmDeleteExpenseId(exp.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="ลบรายจ่าย"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+          </>
+        )}
+
+        {/* ========== TAB 5: SETTINGS ========== */}
+        {activeTab === "settings" && (
+          <>
+            <Card>
+              <div className="text-sm font-bold text-slate-800 mb-3">ตั้งค่าบัญชีรับเงิน & QR Code</div>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อธนาคาร</label>
+                  <input
+                    type="text"
+                    value={settBankName}
+                    onChange={(e) => setSettBankName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อบัญชี</label>
+                  <input
+                    type="text"
+                    value={settAccountName}
+                    onChange={(e) => setSettAccountName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">เลขที่บัญชี</label>
+                  <input
+                    type="text"
+                    value={settAccountNumber}
+                    onChange={(e) => setSettAccountNumber(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    เบอร์พร้อมเพย์ / เลขบัตร (ใช้สร้าง QR อัตโนมัติ)
+                  </label>
+                  <input
+                    type="text"
+                    value={settPromptpayId}
+                    onChange={(e) => setSettPromptpayId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">รหัสผ่านเข้าหน้าแอดมิน</label>
+                  <input
+                    type="text"
+                    value={settPasscode}
+                    onChange={(e) => setSettPasscode(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono"
+                  />
+                </div>
+                <input
+                  ref={qrFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = async (ev) => {
+                      const compressed = await compressImageDataUrl(
+                        ev.target?.result as string,
+                        800,
+                        0.85
+                      );
+                      setSettQrPreview(compressed);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+                <button
+                  onClick={() => qrFileRef.current?.click()}
+                  className="w-full py-2.5 border border-dashed border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <QrCode size={15} className="text-indigo-600" />
+                  {settQrPreview ? "เปลี่ยนรูป QR Code" : "อัปโหลดรูป QR ธนาคารเอง (ไม่บังคับ)"}
+                </button>
+                {settQrPreview && (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <img
+                      src={settQrPreview}
+                      alt="QR"
+                      className="w-40 h-40 object-contain rounded-xl border border-slate-200"
+                    />
+                    <button
+                      onClick={() => setSettQrPreview("")}
+                      className="text-xs text-rose-500 font-medium hover:underline"
+                    >
+                      ลบรูปนี้ (ใช้ PromptPay QR อัตโนมัติแทน)
+                    </button>
+                  </div>
+                )}
+                <button
+                  onClick={() => {
+                    updateSettings({
+                      bankName: settBankName,
+                      accountName: settAccountName,
+                      accountNumber: settAccountNumber,
+                      promptpayId: settPromptpayId,
+                      adminPasscode: settPasscode || "123456",
+                      qrImageUrl: settQrPreview,
+                    });
+                    setSettingsSaved(true);
+                    setTimeout(() => setSettingsSaved(false), 2000);
+                  }}
+                  className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  {settingsSaved ? (
+                    <>
+                      <CheckCircle2 size={16} /> บันทึกการตั้งค่าแล้ว!
+                    </>
+                  ) : (
+                    "บันทึกการตั้งค่า"
+                  )}
+                </button>
+              </div>
+            </Card>
+
+            <Card>
+              <div className="text-sm font-bold text-slate-800 mb-1">ข้อมูลทดสอบ (Mock Data)</div>
+              <p className="text-xs text-slate-500 mb-3">
+                ล้างรายการที่ทดลองกดเล่นทั้งหมด และรีเซ็ตกลับไปใช้รายชื่อ 59 คน + ยอดตั้งต้น 12,630 บาท
+              </p>
+              {confirmReset ? (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-2">
+                  <span className="text-xs text-rose-700 font-semibold">
+                    ยืนยันล้างข้อมูลทั้งหมด?
+                  </span>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        resetDemoData();
+                        setSettBankName(INITIAL_SETTINGS.bankName);
+                        setSettAccountName(INITIAL_SETTINGS.accountName);
+                        setSettAccountNumber(INITIAL_SETTINGS.accountNumber);
+                        setSettPromptpayId(INITIAL_SETTINGS.promptpayId);
+                        setSettPasscode(INITIAL_SETTINGS.adminPasscode);
+                        setSettQrPreview(INITIAL_SETTINGS.qrImageUrl);
+                        setConfirmReset(false);
+                      }}
+                      className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700"
+                    >
+                      ยืนยันรีเซ็ต
+                    </button>
+                    <button
+                      onClick={() => setConfirmReset(false)}
+                      className="px-3 py-1.5 bg-white text-slate-600 rounded-lg text-xs font-medium border border-slate-200"
+                    >
+                      ยกเลิก
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmReset(true)}
+                  className="w-full py-2.5 bg-slate-100 text-slate-700 rounded-xl text-sm font-semibold hover:bg-slate-200 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw size={14} /> รีเซ็ตข้อมูลทดสอบ
+                </button>
+              )}
+            </Card>
+          </>
+        )}
+      </div>
+
+      {viewSlip && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setViewSlip(null)}
+        >
+          <img
+            src={viewSlip}
+            alt="สลิป"
+            className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-xl"
+          />
+        </div>
+      )}
+
+      <BottomNav />
+    </div>
+  );
+}
