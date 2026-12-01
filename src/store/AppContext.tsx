@@ -192,6 +192,14 @@ interface AppActions {
   importStudents: (list: Omit<Student, "id">[]) => Promise<ActionResult>;
   addExpense: (e: Omit<Expense, "id" | "createdAt">) => Promise<ActionResult>;
   removeExpense: (expenseId: string) => Promise<ActionResult>;
+  addLedgerEntry: (e: {
+    title: string;
+    income: number;
+    expense: number;
+    date: string;
+    note?: string;
+  }) => Promise<ActionResult>;
+  removeLedgerEntry: (entryId: string) => Promise<ActionResult>;
   updateSettings: (
     s: Partial<AccountSettings> & { newPasscode?: string }
   ) => Promise<ActionResult>;
@@ -308,7 +316,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         supabase
           .from("historical_ledger")
           .select("id, title, income, expense, balance_after, date, note")
-          .order("date", { ascending: true }),
+          .eq("is_deleted", false)
+          .order("date", { ascending: false }),
         supabase
           .from("account_settings")
           .select("bank_name, account_name, account_number, promptpay_id, qr_image_url")
@@ -407,6 +416,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "fee_rounds" }, scheduleRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "payments" }, scheduleRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, scheduleRefresh)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "historical_ledger" },
+        scheduleRefresh
+      )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "account_settings" },
@@ -585,6 +599,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [runAdminRpc]
   );
 
+  const addLedgerEntry = useCallback(
+    (e: { title: string; income: number; expense: number; date: string; note?: string }) =>
+      runAdminRpc("admin_add_ledger_entry", {
+        p_title: e.title,
+        p_income: e.income,
+        p_expense: e.expense,
+        p_date: e.date,
+        p_note: e.note ?? null,
+      }),
+    [runAdminRpc]
+  );
+
+  const removeLedgerEntry = useCallback(
+    (entryId: string) => runAdminRpc("admin_remove_ledger_entry", { p_entry_id: entryId }),
+    [runAdminRpc]
+  );
+
   const updateSettings = useCallback(
     async (s: Partial<AccountSettings> & { newPasscode?: string }): Promise<ActionResult> => {
       const res = await runAdminRpc("admin_update_settings", {
@@ -735,8 +766,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [historicalLedger, payments]);
 
   const getTotalExpense = useCallback(() => {
-    return expenses.reduce((s, e) => s + e.amount, 0);
-  }, [expenses]);
+    const historicalExpense = historicalLedger.reduce((s, e) => s + e.expense, 0);
+    const expenseTotal = expenses.reduce((s, e) => s + e.amount, 0);
+    return historicalExpense + expenseTotal;
+  }, [historicalLedger, expenses]);
 
   const getTotalBalance = useCallback(() => {
     return getTotalIncome() - getTotalExpense();
@@ -794,6 +827,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       importStudents,
       addExpense,
       removeExpense,
+      addLedgerEntry,
+      removeLedgerEntry,
       updateSettings,
       loginAdmin,
       logoutAdmin,
@@ -834,6 +869,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       importStudents,
       addExpense,
       removeExpense,
+      addLedgerEntry,
+      removeLedgerEntry,
       updateSettings,
       loginAdmin,
       logoutAdmin,

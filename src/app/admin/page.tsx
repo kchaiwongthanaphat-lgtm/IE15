@@ -213,6 +213,7 @@ export default function AdminPage() {
     rounds,
     students,
     expenses,
+    historicalLedger,
     settings,
     getPendingPayments,
     getRoundStats,
@@ -227,6 +228,8 @@ export default function AdminPage() {
     importStudents,
     addExpense,
     removeExpense,
+    addLedgerEntry,
+    removeLedgerEntry,
     updateSettings,
     generateLineSummary,
     getStudentPaymentStatus,
@@ -267,9 +270,11 @@ export default function AdminPage() {
   const [importMsg, setImportMsg] = useState("");
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
   const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
+  const [confirmDeleteLedgerId, setConfirmDeleteLedgerId] = useState<string | null>(null);
   const csvFileRef = useRef<HTMLInputElement>(null);
 
-  // Expenses form
+  // Expenses / Income form
+  const [ledgerMode, setLedgerMode] = useState<"expense" | "income">("expense");
   const [expTitle, setExpTitle] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [expDate, setExpDate] = useState("");
@@ -432,7 +437,7 @@ export default function AdminPage() {
     { id: "queue", label: "ตรวจสลิป", icon: CreditCard },
     { id: "rounds", label: "รอบเก็บเงิน", icon: Banknote },
     { id: "members", label: "สมาชิก", icon: Users },
-    { id: "expenses", label: "รายจ่าย", icon: Receipt },
+    { id: "expenses", label: "รับ-จ่าย", icon: Receipt },
     { id: "settings", label: "ตั้งค่า", icon: Settings },
   ];
 
@@ -1223,19 +1228,45 @@ export default function AdminPage() {
           </>
         )}
 
-        {/* ========== TAB 4: EXPENSES ========== */}
+        {/* ========== TAB 4: INCOME & EXPENSES ========== */}
         {activeTab === "expenses" && (
           <>
             <Card>
-              <div className="text-sm font-bold text-slate-800 mb-3">บันทึกรายจ่ายของห้อง</div>
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl mb-4">
+                <button
+                  onClick={() => setLedgerMode("expense")}
+                  className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                    ledgerMode === "expense"
+                      ? "bg-white text-rose-600 shadow-xs"
+                      : "text-slate-500 hover:text-slate-700"
+                  }`}
+                >
+                  − บันทึกรายจ่าย
+                </button>
+                <button
+                  onClick={() => setLedgerMode("income")}
+                  className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                    ledgerMode === "income"
+                      ? "bg-white text-emerald-600 shadow-xs"
+                      : "text-slate-500 hover:text-slate-700"
+                  }`}
+                >
+                  + รายรับ / ยอดยกมา
+                </button>
+              </div>
+
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    ชื่อรายการที่เบิกจ่าย *
+                    {ledgerMode === "expense" ? "ชื่อรายการที่เบิกจ่าย *" : "ชื่อรายการรายรับ / ยอดยกมา *"}
                   </label>
                   <input
                     type="text"
-                    placeholder="เช่น ค่ากระดาษ A4 / ค่าอุปกรณ์จัดบอร์ด"
+                    placeholder={
+                      ledgerMode === "expense"
+                        ? "เช่น ค่ากระดาษ A4 / ค่าอุปกรณ์จัดบอร์ด"
+                        : "เช่น ยอดเงินยกมาในบัญชี / เงินสนับสนุน"
+                    }
                     value={expTitle}
                     onChange={(e) => setExpTitle(e.target.value)}
                     className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
@@ -1256,7 +1287,7 @@ export default function AdminPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      วันที่จ่าย
+                      วันที่ทำรายการ
                     </label>
                     <input
                       type="date"
@@ -1266,67 +1297,82 @@ export default function AdminPage() {
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    หมวดหมู่
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="เช่น อุปกรณ์, เอกสาร, กิจกรรม"
-                    value={expCategory}
-                    onChange={(e) => setExpCategory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-                <input
-                  ref={expFileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = async (ev) => {
-                      const compressed = await compressImageDataUrl(
-                        ev.target?.result as string,
-                        1000,
-                        0.75
-                      );
-                      setExpReceiptPreview(compressed);
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                />
-                <button
-                  onClick={() => expFileRef.current?.click()}
-                  className="w-full py-2.5 border border-dashed border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <ImageIcon size={15} className="text-indigo-600" />
-                  {expReceiptPreview ? "เปลี่ยนรูปใบเสร็จ" : "แนบรูปใบเสร็จ (ไม่บังคับ)"}
-                </button>
-                {expReceiptPreview && (
-                  <img
-                    src={expReceiptPreview}
-                    alt="ใบเสร็จ"
-                    className="w-full max-h-40 object-contain rounded-xl border border-slate-200"
-                  />
+
+                {ledgerMode === "expense" && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        หมวดหมู่
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="เช่น อุปกรณ์, เอกสาร, กิจกรรม"
+                        value={expCategory}
+                        onChange={(e) => setExpCategory(e.target.value)}
+                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm"
+                      />
+                    </div>
+                    <input
+                      ref={expFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = async (ev) => {
+                          const compressed = await compressImageDataUrl(
+                            ev.target?.result as string,
+                            1000,
+                            0.75
+                          );
+                          setExpReceiptPreview(compressed);
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                    <button
+                      onClick={() => expFileRef.current?.click()}
+                      className="w-full py-2.5 border border-dashed border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <ImageIcon size={15} className="text-indigo-600" />
+                      {expReceiptPreview ? "เปลี่ยนรูปใบเสร็จ" : "แนบรูปใบเสร็จ (ไม่บังคับ)"}
+                    </button>
+                    {expReceiptPreview && (
+                      <img
+                        src={expReceiptPreview}
+                        alt="ใบเสร็จ"
+                        className="w-full max-h-40 object-contain rounded-xl border border-slate-200"
+                      />
+                    )}
+                  </>
                 )}
+
                 <button
                   onClick={async () => {
                     const amt = parseFloat(expAmount);
                     if (!expTitle.trim() || isNaN(amt) || amt <= 0) return;
                     setBusyKey("add-exp");
-                    const res = await addExpense({
-                      title: expTitle.trim(),
-                      amount: amt,
-                      expenseDate: expDate || new Date().toISOString().slice(0, 10),
-                      category: expCategory.trim() || "ทั่วไป",
-                      receiptUrl: expReceiptPreview || undefined,
-                    });
+                    const dateVal = expDate || new Date().toISOString().slice(0, 10);
+                    const res =
+                      ledgerMode === "expense"
+                        ? await addExpense({
+                            title: expTitle.trim(),
+                            amount: amt,
+                            expenseDate: dateVal,
+                            category: expCategory.trim() || "ทั่วไป",
+                            receiptUrl: expReceiptPreview || undefined,
+                          })
+                        : await addLedgerEntry({
+                            title: expTitle.trim(),
+                            income: amt,
+                            expense: 0,
+                            date: dateVal,
+                          });
                     setBusyKey(null);
                     if (!res.success) {
-                      showError(res.error || "บันทึกรายจ่ายไม่สำเร็จ");
+                      showError(res.error || "บันทึกไม่สำเร็จ");
                       return;
                     }
                     setExpTitle("");
@@ -1341,17 +1387,25 @@ export default function AdminPage() {
                     !expAmount ||
                     parseFloat(expAmount) <= 0
                   }
-                  className="w-full py-3 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-40"
+                  className={`w-full py-3 text-white rounded-xl text-sm font-semibold transition-colors disabled:opacity-40 ${
+                    ledgerMode === "expense"
+                      ? "bg-indigo-600 hover:bg-indigo-700"
+                      : "bg-emerald-600 hover:bg-emerald-700"
+                  }`}
                 >
-                  {busyKey === "add-exp" ? "กำลังบันทึก..." : "บันทึกรายจ่าย"}
+                  {busyKey === "add-exp"
+                    ? "กำลังบันทึก..."
+                    : ledgerMode === "expense"
+                    ? "บันทึกรายจ่าย"
+                    : "บันทึกรายรับ / ยอดยกมา"}
                 </button>
               </div>
             </Card>
 
-            {expenses.length > 0 && (
+            {(expenses.length > 0 || historicalLedger.length > 0) && (
               <Card>
                 <div className="text-sm font-bold text-slate-800 mb-2">
-                  รายการรายจ่ายที่บันทึกแล้ว ({expenses.length})
+                  รายการบัญชีที่บันทึกไว้ ({expenses.length + historicalLedger.length})
                 </div>
                 <div className="divide-y divide-slate-100">
                   {expenses.map((exp) => (
@@ -1402,6 +1456,59 @@ export default function AdminPage() {
                             onClick={() => setConfirmDeleteExpenseId(exp.id)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                             title="ลบรายจ่าย"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {historicalLedger.map((entry) => (
+                    <div key={entry.id} className="flex items-center justify-between py-2.5">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-800">{entry.title}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatThaiDate(entry.date)} · บัญชียอดยกมา/รายรับอื่น
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {entry.income > 0 && (
+                          <span className="text-sm font-bold text-emerald-600">
+                            +{formatCurrency(entry.income)} ฿
+                          </span>
+                        )}
+                        {entry.expense > 0 && (
+                          <span className="text-sm font-bold text-rose-600">
+                            -{formatCurrency(entry.expense)} ฿
+                          </span>
+                        )}
+                        {confirmDeleteLedgerId === entry.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              disabled={busyKey === `del-led-${entry.id}`}
+                              onClick={async () => {
+                                setBusyKey(`del-led-${entry.id}`);
+                                const res = await removeLedgerEntry(entry.id);
+                                setBusyKey(null);
+                                if (!res.success) showError(res.error || "ลบรายการไม่สำเร็จ");
+                                setConfirmDeleteLedgerId(null);
+                              }}
+                              className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                            >
+                              ลบ
+                            </button>
+                            <button
+                              onClick={() => setConfirmDeleteLedgerId(null)}
+                              className="px-2 py-1 bg-slate-100 text-slate-600 rounded-lg text-[11px] font-medium"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => setConfirmDeleteLedgerId(entry.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="ลบรายการ"
                           >
                             <Trash2 size={14} />
                           </button>
