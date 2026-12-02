@@ -599,7 +599,7 @@ export default function AdminPage() {
                           <span>
                             QR ผ่าน (ไม่ซ้ำ)
                             {p.detectedBank ? ` · ${p.detectedBank}` : ""}
-                            {p.detectedAmount !== undefined
+                            {p.detectedAmount != null && p.detectedAmount > 0
                               ? ` · ยอด ${formatCurrency(p.detectedAmount)} ฿`
                               : ""}
                           </span>
@@ -610,7 +610,8 @@ export default function AdminPage() {
                           <span>อ่าน QR ไม่ได้ — โปรดตรวจรูปสลิปด้วยตาเปล่า</span>
                         </div>
                       )}
-                      {p.detectedAmount !== undefined &&
+                      {p.detectedAmount != null &&
+                        p.detectedAmount > 0 &&
                         Math.abs(p.detectedAmount - p.totalAmount) > 0.01 && (
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 p-2.5 rounded-xl">
                             <AlertTriangle size={15} className="shrink-0" />

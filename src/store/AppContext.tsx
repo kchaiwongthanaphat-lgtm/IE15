@@ -119,6 +119,30 @@ function mapRound(r: DbRoundRow): FeeRound {
   };
 }
 
+function normalizeRpcPayment(r: Record<string, unknown>): Payment {
+  const detectedAmtRaw = r.detectedAmount;
+  const detectedAmt =
+    detectedAmtRaw != null && Number(detectedAmtRaw) > 0 ? Number(detectedAmtRaw) : undefined;
+  return {
+    id: String(r.id),
+    studentId: String(r.studentId),
+    roundIds: Array.isArray(r.roundIds) ? (r.roundIds as string[]) : [],
+    totalAmount: Number(r.totalAmount ?? 0),
+    slipUrl: typeof r.slipUrl === "string" && r.slipUrl ? r.slipUrl : undefined,
+    transRef: typeof r.transRef === "string" && r.transRef ? r.transRef : undefined,
+    qrRawPayload: typeof r.qrRawPayload === "string" && r.qrRawPayload ? r.qrRawPayload : undefined,
+    qrStatus: (r.qrStatus as Payment["qrStatus"]) ?? "unreadable",
+    detectedBank: typeof r.detectedBank === "string" && r.detectedBank ? r.detectedBank : undefined,
+    detectedAmount: detectedAmt,
+    status: (r.status as Payment["status"]) ?? "pending",
+    rejectReason: typeof r.rejectReason === "string" && r.rejectReason ? r.rejectReason : undefined,
+    method: (r.method as Payment["method"]) ?? "transfer",
+    isHistorical: Boolean(r.isHistorical),
+    paidAt: String(r.paidAt ?? ""),
+    reviewedAt: typeof r.reviewedAt === "string" && r.reviewedAt ? r.reviewedAt : undefined,
+  };
+}
+
 function mapPayment(r: DbPaymentRow): Payment {
   return {
     id: r.id,
@@ -128,7 +152,10 @@ function mapPayment(r: DbPaymentRow): Payment {
     transRef: r.trans_ref ?? undefined,
     qrStatus: r.qr_status,
     detectedBank: r.detected_bank ?? undefined,
-    detectedAmount: r.detected_amount != null ? Number(r.detected_amount) : undefined,
+    detectedAmount:
+      r.detected_amount != null && Number(r.detected_amount) > 0
+        ? Number(r.detected_amount)
+        : undefined,
     status: r.status,
     rejectReason: r.reject_reason ?? undefined,
     method: r.method,
@@ -301,10 +328,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (Array.isArray(pendingRes.data)) {
-      setAdminPendingSlips(pendingRes.data as Payment[]);
+      setAdminPendingSlips(
+        (pendingRes.data as Record<string, unknown>[]).map(normalizeRpcPayment)
+      );
     }
     if (!historyRes.error && Array.isArray(historyRes.data)) {
-      setAdminHistorySlips(historyRes.data as Payment[]);
+      setAdminHistorySlips(
+        (historyRes.data as Record<string, unknown>[]).map(normalizeRpcPayment)
+      );
     }
   }, []);
 

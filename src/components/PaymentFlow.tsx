@@ -586,7 +586,7 @@ export default function PaymentFlow({
                                 ธนาคาร: {qrResult.bankName}
                               </p>
                             )}
-                            {qrResult.amount !== undefined && (
+                            {qrResult.amount != null && qrResult.amount > 0 && (
                               <p className="text-xs text-emerald-700 font-semibold">
                                 ยอดเงินใน QR: {formatCurrency(qrResult.amount)} ฿
                               </p>
@@ -598,7 +598,8 @@ export default function PaymentFlow({
                             )}
                           </div>
                         </div>
-                        {qrResult.amount !== undefined &&
+                        {qrResult.amount != null &&
+                          qrResult.amount > 0 &&
                           Math.abs(qrResult.amount - totalAmount) > 0.01 && (
                             <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-2xl">
                               <AlertTriangle size={16} className="text-amber-600 mt-0.5 shrink-0" />
