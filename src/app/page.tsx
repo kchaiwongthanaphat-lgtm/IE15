@@ -12,17 +12,19 @@ import {
   CheckCircle2,
   Clock,
   AlertCircle,
+  AlertTriangle,
   RefreshCw,
 } from "lucide-react";
 import PaymentFlow from "@/components/PaymentFlow";
 
-type QuickFilter = "all" | "unpaid" | "pending" | "paid";
+type QuickFilter = "all" | "unpaid" | "rejected" | "pending" | "paid";
 
 export default function MemberPage() {
   const {
     students,
     getUnpaidRounds,
     getStudentPaymentStatus,
+    getLatestRejectedPayment,
     rounds,
     getRoundStats,
     isLoading,
@@ -61,26 +63,38 @@ export default function MemberPage() {
       const hasPending = openRounds.some(
         (r) => getStudentPaymentStatus(s.id, r.id) === "pending"
       );
+      const latestRejected = unpaid
+        .map((r) => getLatestRejectedPayment(s.id, r.id))
+        .find((p) => Boolean(p));
       return {
         student: s,
         unpaid,
         unpaidAmount,
         hasPending,
+        latestRejected,
       };
     });
-  }, [activeStudents, getUnpaidRounds, openRounds, getStudentPaymentStatus]);
+  }, [activeStudents, getUnpaidRounds, openRounds, getStudentPaymentStatus, getLatestRejectedPayment]);
 
   const counts = useMemo(() => {
     const unpaidCount = studentMeta.filter((m) => m.unpaid.length > 0).length;
+    const rejectedCount = studentMeta.filter((m) => m.unpaid.length > 0 && Boolean(m.latestRejected)).length;
     const pendingCount = studentMeta.filter((m) => m.unpaid.length === 0 && m.hasPending).length;
     const paidCount = studentMeta.filter((m) => m.unpaid.length === 0 && !m.hasPending).length;
-    return { all: studentMeta.length, unpaid: unpaidCount, pending: pendingCount, paid: paidCount };
+    return {
+      all: studentMeta.length,
+      unpaid: unpaidCount,
+      rejected: rejectedCount,
+      pending: pendingCount,
+      paid: paidCount,
+    };
   }, [studentMeta]);
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return studentMeta.filter(({ student: s, unpaid, hasPending }) => {
+    return studentMeta.filter(({ student: s, unpaid, hasPending, latestRejected }) => {
       if (filter === "unpaid" && unpaid.length === 0) return false;
+      if (filter === "rejected" && (unpaid.length === 0 || !latestRejected)) return false;
       if (filter === "pending" && (unpaid.length > 0 || !hasPending)) return false;
       if (filter === "paid" && (unpaid.length > 0 || hasPending)) return false;
       if (!q) return true;
@@ -242,6 +256,9 @@ export default function MemberPage() {
           {[
             { id: "all" as const, label: `ทั้งหมด (${counts.all})` },
             { id: "unpaid" as const, label: `ค้างจ่าย (${counts.unpaid})` },
+            ...(counts.rejected > 0
+              ? [{ id: "rejected" as const, label: `สลิปไม่ผ่าน (${counts.rejected})` }]
+              : []),
             ...(counts.pending > 0
               ? [{ id: "pending" as const, label: `รอตรวจ (${counts.pending})` }]
               : []),
@@ -298,15 +315,21 @@ export default function MemberPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {filteredStudents.map(({ student: s, unpaid, unpaidAmount, hasPending }) => (
+            {filteredStudents.map(({ student: s, unpaid, unpaidAmount, hasPending, latestRejected }) => (
               <button
                 key={s.id}
                 onClick={() => setSelectedStudentId(s.id)}
-                className="w-full text-left bg-white border border-slate-200/80 rounded-2xl p-3 hover:border-indigo-300 hover:shadow-sm transition-all active:scale-[0.99] flex items-center gap-3"
+                className={`w-full text-left bg-white border rounded-2xl p-3 hover:shadow-sm transition-all active:scale-[0.99] flex items-center gap-3 ${
+                  unpaid.length > 0 && latestRejected
+                    ? "border-orange-200 hover:border-orange-300 bg-orange-50/20"
+                    : "border-slate-200/80 hover:border-indigo-300"
+                }`}
               >
                 <div
                   className={`w-10 h-10 rounded-xl font-bold text-sm flex items-center justify-center shrink-0 ${
-                    unpaid.length > 0
+                    unpaid.length > 0 && latestRejected
+                      ? "bg-orange-100 text-orange-700"
+                      : unpaid.length > 0
                       ? "bg-indigo-50 text-indigo-600"
                       : hasPending
                       ? "bg-amber-50 text-amber-600"
@@ -322,9 +345,20 @@ export default function MemberPage() {
                   <div className="text-xs text-slate-500 truncate">
                     ชื่อเล่น: {s.nickname}
                   </div>
+                  {unpaid.length > 0 && latestRejected && (
+                    <div className="text-[11px] font-medium text-orange-700 truncate mt-0.5">
+                      {latestRejected.rejectReason
+                        ? `เหตุผล: ${latestRejected.rejectReason}`
+                        : "สลิปก่อนหน้าไม่ผ่าน กรุณาส่งใหม่"}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {unpaid.length > 0 ? (
+                  {unpaid.length > 0 && latestRejected ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 border border-orange-300 text-orange-700 text-xs font-bold">
+                      <AlertTriangle size={12} /> สลิปไม่ผ่าน
+                    </span>
+                  ) : unpaid.length > 0 ? (
                     <span className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold">
                       ค้าง {formatCurrency(unpaidAmount)}฿
                     </span>

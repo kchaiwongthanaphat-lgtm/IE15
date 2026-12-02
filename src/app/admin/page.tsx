@@ -38,6 +38,9 @@ import {
   ChevronUp,
   Loader2,
   Database,
+  Pencil,
+  RotateCcw,
+  History,
 } from "lucide-react";
 
 type Tab = "queue" | "rounds" | "members" | "expenses" | "settings";
@@ -223,14 +226,18 @@ export default function AdminPage() {
     historicalLedger,
     settings,
     getPendingPayments,
+    getPaymentHistory,
     getRoundStats,
     approvePayment,
     rejectPayment,
+    revertPayment,
     markCashPayment,
     addRound,
+    updateRound,
     removeRound,
     toggleRoundStatus,
     addStudent,
+    updateStudent,
     removeStudent,
     importStudents,
     addExpense,
@@ -261,6 +268,15 @@ export default function AdminPage() {
   const [roundToast, setRoundToast] = useState("");
   const [errorToast, setErrorToast] = useState("");
   const [confirmDeleteRoundId, setConfirmDeleteRoundId] = useState<string | null>(null);
+  const [editingRoundId, setEditingRoundId] = useState<string | null>(null);
+  const [editRoundTitle, setEditRoundTitle] = useState("");
+  const [editRoundAmount, setEditRoundAmount] = useState("");
+  const [editRoundDue, setEditRoundDue] = useState("");
+  const [editRoundDesc, setEditRoundDesc] = useState("");
+
+  // Approval history UI
+  const [showHistory, setShowHistory] = useState(true);
+  const [confirmRevertId, setConfirmRevertId] = useState<string | null>(null);
 
   // Cash payment
   const [cashRoundId, setCashRoundId] = useState("");
@@ -274,6 +290,13 @@ export default function AdminPage() {
   const [newLastName, setNewLastName] = useState("");
   const [newNickname, setNewNickname] = useState("");
   const [newNote, setNewNote] = useState("");
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+  const [editStudentNo, setEditStudentNo] = useState("");
+  const [editPrefix, setEditPrefix] = useState("นาย");
+  const [editFirstName, setEditFirstName] = useState("");
+  const [editLastName, setEditLastName] = useState("");
+  const [editNickname, setEditNickname] = useState("");
+  const [editNote, setEditNote] = useState("");
   const [importMsg, setImportMsg] = useState("");
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
   const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
@@ -305,6 +328,7 @@ export default function AdminPage() {
     : availableMonths[0] ?? "";
 
   const pendingPayments = useMemo(() => getPendingPayments(), [getPendingPayments]);
+  const paymentHistory = useMemo(() => getPaymentHistory(), [getPaymentHistory]);
 
   const showToast = (msg: string) => {
     setRoundToast(msg);
@@ -680,6 +704,140 @@ export default function AdminPage() {
                 );
               })
             )}
+
+            {/* Approval & Rejection History */}
+            <Card>
+              <button
+                onClick={() => setShowHistory(!showHistory)}
+                className="flex items-center justify-between w-full"
+              >
+                <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <History size={16} className="text-indigo-600" />
+                  ประวัติการตรวจสลิป &amp; เงินสดล่าสุด ({paymentHistory.length})
+                </div>
+                <ChevronDown
+                  size={18}
+                  className={`text-slate-400 transition-transform ${
+                    showHistory ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {showHistory && (
+                <div className="mt-3 divide-y divide-slate-100">
+                  {paymentHistory.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-5">
+                      ยังไม่มีประวัติรายการที่อนุมัติหรือปฏิเสธ
+                    </p>
+                  ) : (
+                    paymentHistory.map((p) => {
+                      const roundNames = p.roundIds
+                        .map((rid) => rounds.find((r) => r.id === rid)?.title)
+                        .filter(Boolean)
+                        .join(", ");
+                      const isConfirmingRevert = confirmRevertId === p.id;
+                      const isBusy = busyKey === `revert-${p.id}`;
+
+                      return (
+                        <div key={p.id} className="py-3 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center shrink-0">
+                                {p.student.studentNo}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-slate-800 truncate">
+                                  {p.student.firstName} {p.student.lastName}{" "}
+                                  <span className="text-xs font-normal text-slate-400">
+                                    ({p.student.nickname})
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {roundNames || "รอบเก็บเงิน"} ·{" "}
+                                  {p.method === "cash" ? "เงินสด" : "โอนเงิน"} ·{" "}
+                                  {formatCurrency(p.totalAmount)} ฿ ·{" "}
+                                  {formatThaiDateTime(p.reviewedAt || p.paidAt)}
+                                </div>
+                                {p.status === "rejected" && p.rejectReason && (
+                                  <div className="text-[11px] text-rose-600 font-medium mt-0.5">
+                                    เหตุผล: {p.rejectReason}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                                p.status === "approved"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-rose-50 text-rose-700 border border-rose-200"
+                              }`}
+                            >
+                              {p.status === "approved" ? "อนุมัติแล้ว" : "ถูกปฏิเสธ"}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {p.slipUrl && (
+                              <button
+                                onClick={() => setViewSlip(p.slipUrl!)}
+                                className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Eye size={13} /> ดูสลิป
+                              </button>
+                            )}
+                            {isConfirmingRevert ? (
+                              <div className="flex items-center gap-1.5 flex-1 justify-end animate-fade-in">
+                                <span className="text-[11px] text-amber-800 font-medium">
+                                  {p.method === "cash"
+                                    ? "ยกเลิกรับเงินสด?"
+                                    : "ส่งกลับคิวรอตรวจ?"}
+                                </span>
+                                <button
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setBusyKey(`revert-${p.id}`);
+                                    const res = await revertPayment(p.id);
+                                    setBusyKey(null);
+                                    if (!res.success) {
+                                      showError(res.error || "ยกเลิกรายการไม่สำเร็จ");
+                                    } else {
+                                      showToast(
+                                        p.method === "cash"
+                                          ? "ยกเลิกรายการเงินสดแล้ว"
+                                          : "ย้ายสลิปกลับไปคิวรอตรวจแล้ว"
+                                      );
+                                    }
+                                    setConfirmRevertId(null);
+                                  }}
+                                  className="px-2.5 py-1 bg-amber-600 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                                >
+                                  {isBusy ? "กำลังทำ..." : "ยืนยัน"}
+                                </button>
+                                <button
+                                  onClick={() => setConfirmRevertId(null)}
+                                  className="px-2.5 py-1 bg-slate-100 text-slate-600 rounded-lg text-[11px] font-medium"
+                                >
+                                  ไม่
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                onClick={() => setConfirmRevertId(p.id)}
+                                className="ml-auto px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <RotateCcw size={12} />
+                                {p.method === "cash" ? "ยกเลิกเงินสด" : "ยกเลิก / ตรวจใหม่"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </Card>
           </>
         )}
 
@@ -1016,15 +1174,111 @@ export default function AdminPage() {
                       {busyKey === `xlsx-${r.id}` ? "กำลังสร้าง..." : "Excel"}
                     </button>
                     <button
-                      onClick={() =>
-                        setConfirmDeleteRoundId(isConfirmingDelete ? null : r.id)
-                      }
+                      onClick={() => {
+                        if (editingRoundId === r.id) {
+                          setEditingRoundId(null);
+                        } else {
+                          setEditingRoundId(r.id);
+                          setEditRoundTitle(r.title);
+                          setEditRoundAmount(String(r.amount));
+                          setEditRoundDue(r.dueDate || "");
+                          setEditRoundDesc(r.description || "");
+                          setConfirmDeleteRoundId(null);
+                        }
+                      }}
+                      className={`p-2 rounded-xl transition-colors ${
+                        editingRoundId === r.id
+                          ? "bg-indigo-600 text-white"
+                          : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                      }`}
+                      title="แก้ไขรอบเก็บเงิน"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setConfirmDeleteRoundId(isConfirmingDelete ? null : r.id);
+                        setEditingRoundId(null);
+                      }}
                       className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors"
                       title="ลบรอบเก็บเงิน"
                     >
                       <Trash2 size={14} />
                     </button>
                   </div>
+
+                  {editingRoundId === r.id && (
+                    <div className="mt-3 p-3.5 bg-indigo-50/40 border border-indigo-200 rounded-2xl space-y-2.5 animate-slide-up">
+                      <div className="text-xs font-bold text-indigo-800">แก้ไขข้อมูลรอบเก็บเงิน</div>
+                      <input
+                        type="text"
+                        placeholder="ชื่อรอบเก็บเงิน *"
+                        value={editRoundTitle}
+                        onChange={(e) => setEditRoundTitle(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          placeholder="ยอดต่อคน (บาท) *"
+                          value={editRoundAmount}
+                          onChange={(e) => setEditRoundAmount(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                        />
+                        <input
+                          type="date"
+                          value={editRoundDue}
+                          onChange={(e) => setEditRoundDue(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
+                        value={editRoundDesc}
+                        onChange={(e) => setEditRoundDesc(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          disabled={
+                            busyKey === `edit-round-${r.id}` ||
+                            !editRoundTitle.trim() ||
+                            !editRoundAmount ||
+                            parseFloat(editRoundAmount) <= 0
+                          }
+                          onClick={async () => {
+                            const amt = parseFloat(editRoundAmount);
+                            if (!editRoundTitle.trim() || isNaN(amt) || amt <= 0) return;
+                            setBusyKey(`edit-round-${r.id}`);
+                            const res = await updateRound({
+                              id: r.id,
+                              title: editRoundTitle.trim(),
+                              amount: amt,
+                              dueDate: editRoundDue || r.dueDate,
+                              description: editRoundDesc.trim() || undefined,
+                            });
+                            setBusyKey(null);
+                            if (!res.success) {
+                              showError(res.error || "แก้ไขรอบไม่สำเร็จ");
+                              return;
+                            }
+                            setEditingRoundId(null);
+                            showToast(`แก้ไขรอบ "${editRoundTitle.trim()}" เรียบร้อย`);
+                          }}
+                          className="flex-1 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {busyKey === `edit-round-${r.id}` ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+                        </button>
+                        <button
+                          onClick={() => setEditingRoundId(null)}
+                          className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-xl text-xs font-medium"
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {isConfirmingDelete && (
                     <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-2">
@@ -1196,58 +1450,172 @@ export default function AdminPage() {
               </div>
               <div className="divide-y divide-slate-100 max-h-[55vh] overflow-y-auto">
                 {filteredMembers.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between py-2.5 px-1"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center shrink-0">
-                        {s.studentNo}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-800 truncate">
-                          {s.firstName} {s.lastName}
-                          {s.note && (
-                            <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/70">
-                              {s.note}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {s.nickname}
+                  <div key={s.id} className="py-2.5 px-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {s.studentNo}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-800 truncate">
+                            {s.firstName} {s.lastName}
+                            {s.note && (
+                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/70">
+                                {s.note}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {s.nickname}
+                          </div>
                         </div>
                       </div>
+                      {confirmDeleteStudentId === s.id ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            disabled={busyKey === `del-std-${s.id}`}
+                            onClick={async () => {
+                              setBusyKey(`del-std-${s.id}`);
+                              const res = await removeStudent(s.id);
+                              setBusyKey(null);
+                              if (!res.success) showError(res.error || "ลบสมาชิกไม่สำเร็จ");
+                              setConfirmDeleteStudentId(null);
+                            }}
+                            className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                          >
+                            ลบ
+                          </button>
+                          <button
+                            onClick={() => setConfirmDeleteStudentId(null)}
+                            className="px-2 py-1 bg-slate-100 text-slate-600 rounded-lg text-[11px] font-medium"
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => {
+                              if (editingStudentId === s.id) {
+                                setEditingStudentId(null);
+                              } else {
+                                setEditingStudentId(s.id);
+                                setEditStudentNo(String(s.studentNo));
+                                setEditPrefix(s.prefix || "นาย");
+                                setEditFirstName(s.firstName);
+                                setEditLastName(s.lastName);
+                                setEditNickname(s.nickname);
+                                setEditNote(s.note || "");
+                                setConfirmDeleteStudentId(null);
+                              }
+                            }}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              editingStudentId === s.id
+                                ? "bg-indigo-600 text-white"
+                                : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+                            }`}
+                            title="แก้ไขข้อมูลสมาชิก"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setConfirmDeleteStudentId(s.id);
+                              setEditingStudentId(null);
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
+                            title="ลบสมาชิก"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {confirmDeleteStudentId === s.id ? (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          disabled={busyKey === `del-std-${s.id}`}
-                          onClick={async () => {
-                            setBusyKey(`del-std-${s.id}`);
-                            const res = await removeStudent(s.id);
-                            setBusyKey(null);
-                            if (!res.success) showError(res.error || "ลบสมาชิกไม่สำเร็จ");
-                            setConfirmDeleteStudentId(null);
-                          }}
-                          className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
-                        >
-                          ลบ
-                        </button>
-                        <button
-                          onClick={() => setConfirmDeleteStudentId(null)}
-                          className="px-2 py-1 bg-slate-100 text-slate-600 rounded-lg text-[11px] font-medium"
-                        >
-                          ยกเลิก
-                        </button>
+
+                    {editingStudentId === s.id && (
+                      <div className="mt-2.5 p-3 bg-indigo-50/40 border border-indigo-200 rounded-2xl space-y-2 animate-slide-up">
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            placeholder="เลขที่"
+                            value={editStudentNo}
+                            onChange={(e) => setEditStudentNo(e.target.value)}
+                            className="w-16 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-center"
+                          />
+                          <select
+                            value={editPrefix}
+                            onChange={(e) => setEditPrefix(e.target.value)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                          >
+                            <option value="นาย">นาย</option>
+                            <option value="นางสาว">นางสาว</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="ชื่อเล่น"
+                            value={editNickname}
+                            onChange={(e) => setEditNickname(e.target.value)}
+                            className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="ชื่อจริง *"
+                            value={editFirstName}
+                            onChange={(e) => setEditFirstName(e.target.value)}
+                            className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="นามสกุล"
+                            value={editLastName}
+                            onChange={(e) => setEditLastName(e.target.value)}
+                            className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="หมายเหตุ (ถ้ามี)"
+                          value={editNote}
+                          onChange={(e) => setEditNote(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            disabled={busyKey === `edit-std-${s.id}` || !editFirstName.trim()}
+                            onClick={async () => {
+                              if (!editFirstName.trim()) return;
+                              const no = parseInt(editStudentNo, 10);
+                              setBusyKey(`edit-std-${s.id}`);
+                              const res = await updateStudent({
+                                id: s.id,
+                                studentNo: isNaN(no) ? s.studentNo : no,
+                                prefix: editPrefix,
+                                firstName: editFirstName.trim(),
+                                lastName: editLastName.trim(),
+                                nickname: editNickname.trim() || editFirstName.trim(),
+                                note: editNote.trim() || undefined,
+                              });
+                              setBusyKey(null);
+                              if (!res.success) {
+                                showError(res.error || "แก้ไขข้อมูลไม่สำเร็จ");
+                                return;
+                              }
+                              setEditingStudentId(null);
+                            }}
+                            className="flex-1 py-1.5 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                          >
+                            {busyKey === `edit-std-${s.id}` ? "กำลังบันทึก..." : "บันทึก"}
+                          </button>
+                          <button
+                            onClick={() => setEditingStudentId(null)}
+                            className="px-3.5 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-xs font-medium"
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
                       </div>
-                    ) : (
-                      <button
-                        onClick={() => setConfirmDeleteStudentId(s.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
-                        title="ลบสมาชิก"
-                      >
-                        <Trash2 size={14} />
-                      </button>
                     )}
                   </div>
                 ))}

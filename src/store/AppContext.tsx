@@ -183,11 +183,28 @@ interface AppActions {
   }) => Promise<ActionResult>;
   approvePayment: (paymentId: string) => Promise<ActionResult>;
   rejectPayment: (paymentId: string, reason: string) => Promise<ActionResult>;
+  revertPayment: (paymentId: string) => Promise<ActionResult>;
   markCashPayment: (studentId: string, roundId: string) => Promise<ActionResult>;
   addRound: (r: Omit<FeeRound, "id" | "createdAt">) => Promise<ActionResult>;
+  updateRound: (r: {
+    id: string;
+    title: string;
+    amount: number;
+    dueDate: string;
+    description?: string;
+  }) => Promise<ActionResult>;
   removeRound: (roundId: string) => Promise<ActionResult>;
   toggleRoundStatus: (roundId: string) => Promise<ActionResult>;
   addStudent: (s: Omit<Student, "id">) => Promise<ActionResult>;
+  updateStudent: (s: {
+    id: string;
+    studentNo: number;
+    prefix: string;
+    firstName: string;
+    lastName: string;
+    nickname: string;
+    note?: string;
+  }) => Promise<ActionResult>;
   removeStudent: (id: string) => Promise<ActionResult>;
   importStudents: (list: Omit<Student, "id">[]) => Promise<ActionResult>;
   addExpense: (e: Omit<Expense, "id" | "createdAt">) => Promise<ActionResult>;
@@ -210,6 +227,7 @@ interface AppActions {
   getLatestRejectedPayment: (studentId: string, roundId: string) => Payment | undefined;
   getUnpaidRounds: (studentId: string) => FeeRound[];
   getPendingPayments: () => (Payment & { student: Student })[];
+  getPaymentHistory: () => (Payment & { student: Student })[];
   getRoundStats: (roundId: string) => { paid: number; pending: number; unpaid: number; total: number };
   getTotalBalance: () => number;
   getTotalIncome: () => number;
@@ -247,6 +265,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [rounds, setRounds] = useState<FeeRound[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [adminPendingSlips, setAdminPendingSlips] = useState<Payment[]>([]);
+  const [adminHistorySlips, setAdminHistorySlips] = useState<Payment[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [settings, setSettings] = useState<AccountSettings>(DEFAULT_SETTINGS);
   const [historicalLedger, setHistoricalLedger] = useState<HistoricalLedgerEntry[]>([]);
@@ -260,26 +279,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const fetchAdminPendingSlips = useCallback(async (passcode: string) => {
     if (!passcode) return;
-    const { data, error } = await supabase.rpc("admin_get_pending_payments", {
-      p_passcode: passcode,
-    });
-    if (error) {
-      if (error.message.includes("INVALID_PASSCODE")) {
+    const [pendingRes, historyRes] = await Promise.all([
+      supabase.rpc("admin_get_pending_payments", { p_passcode: passcode }),
+      supabase.rpc("admin_get_payment_history", { p_passcode: passcode, p_limit: 30 }),
+    ]);
+
+    if (pendingRes.error) {
+      if (pendingRes.error.message.includes("INVALID_PASSCODE")) {
         adminPasscodeRef.current = "";
         setAdminLoggedIn(false);
         setAdminPendingSlips([]);
+        setAdminHistorySlips([]);
         try {
           sessionStorage.removeItem(ADMIN_SESSION_KEY);
         } catch {
           /* noop */
         }
       } else {
-        setSyncError(`โหลดรูปสลิปไม่สำเร็จ: ${error.message}`);
+        setSyncError(`โหลดรูปสลิปไม่สำเร็จ: ${pendingRes.error.message}`);
       }
       return;
     }
-    if (Array.isArray(data)) {
-      setAdminPendingSlips(data as Payment[]);
+    if (Array.isArray(pendingRes.data)) {
+      setAdminPendingSlips(pendingRes.data as Payment[]);
+    }
+    if (!historyRes.error && Array.isArray(historyRes.data)) {
+      setAdminHistorySlips(historyRes.data as Payment[]);
     }
   }, []);
 
@@ -532,6 +557,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [runAdminRpc]
   );
 
+  const revertPayment = useCallback(
+    async (paymentId: string): Promise<ActionResult> => {
+      const passcode = adminPasscodeRef.current;
+      if (!passcode) {
+        setAdminLoggedIn(false);
+        return { success: false, error: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+      }
+      const { data, error } = await supabase.rpc("admin_revert_payment", {
+        p_passcode: passcode,
+        p_payment_id: paymentId,
+      });
+      if (error) {
+        if (error.message.includes("INVALID_PASSCODE")) {
+          adminPasscodeRef.current = "";
+          setAdminLoggedIn(false);
+          setAdminPendingSlips([]);
+          setAdminHistorySlips([]);
+          try {
+            sessionStorage.removeItem(ADMIN_SESSION_KEY);
+          } catch {
+            /* noop */
+          }
+          return { success: false, error: "รหัสผ่านแอดมินไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่" };
+        }
+        return { success: false, error: error.message || "ยกเลิกรายการไม่สำเร็จ" };
+      }
+      const res = data as { success?: boolean; error?: string } | null;
+      if (!res?.success) {
+        return { success: false, error: res?.error || "ยกเลิกรายการไม่สำเร็จ" };
+      }
+      await refreshData();
+      return { success: true };
+    },
+    [refreshData]
+  );
+
   const markCashPayment = useCallback(
     (studentId: string, roundId: string) =>
       runAdminRpc("admin_mark_cash_payment", { p_student_id: studentId, p_round_id: roundId }),
@@ -550,6 +611,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [runAdminRpc]
   );
 
+  const updateRound = useCallback(
+    (r: { id: string; title: string; amount: number; dueDate: string; description?: string }) =>
+      runAdminRpc("admin_update_round", {
+        p_round_id: r.id,
+        p_title: r.title,
+        p_amount: r.amount,
+        p_due_date: r.dueDate,
+        p_description: r.description ?? null,
+      }),
+    [runAdminRpc]
+  );
+
   const removeRound = useCallback(
     (roundId: string) => runAdminRpc("admin_remove_round", { p_round_id: roundId }),
     [runAdminRpc]
@@ -563,6 +636,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const addStudent = useCallback(
     (s: Omit<Student, "id">) =>
       runAdminRpc("admin_add_student", {
+        p_student_no: s.studentNo,
+        p_prefix: s.prefix,
+        p_first_name: s.firstName,
+        p_last_name: s.lastName,
+        p_nickname: s.nickname,
+        p_note: s.note ?? null,
+      }),
+    [runAdminRpc]
+  );
+
+  const updateStudent = useCallback(
+    (s: {
+      id: string;
+      studentNo: number;
+      prefix: string;
+      firstName: string;
+      lastName: string;
+      nickname: string;
+      note?: string;
+    }) =>
+      runAdminRpc("admin_update_student", {
+        p_student_id: s.id,
         p_student_no: s.studentNo,
         p_prefix: s.prefix,
         p_first_name: s.firstName,
@@ -671,6 +766,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     adminPasscodeRef.current = "";
     setAdminLoggedIn(false);
     setAdminPendingSlips([]);
+    setAdminHistorySlips([]);
     try {
       sessionStorage.removeItem(ADMIN_SESSION_KEY);
     } catch {
@@ -741,6 +837,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .filter((x): x is Payment & { student: Student } => x !== null)
       .sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
   }, [isAdminLoggedIn, adminPendingSlips, payments, students]);
+
+  const getPaymentHistory = useCallback((): (Payment & { student: Student })[] => {
+    const source =
+      isAdminLoggedIn && adminHistorySlips.length > 0
+        ? adminHistorySlips
+        : payments
+            .filter((p) => !p.isHistorical && (p.status === "approved" || p.status === "rejected"))
+            .slice(0, 30);
+
+    return source
+      .map((p) => {
+        const student = students.find((s) => s.id === p.studentId);
+        return student ? { ...p, student } : null;
+      })
+      .filter((x): x is Payment & { student: Student } => x !== null)
+      .sort(
+        (a, b) =>
+          new Date(b.reviewedAt ?? b.paidAt).getTime() -
+          new Date(a.reviewedAt ?? a.paidAt).getTime()
+      );
+  }, [isAdminLoggedIn, adminHistorySlips, payments, students]);
 
   const getRoundStats = useCallback(
     (roundId: string) => {
@@ -820,11 +937,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       submitPayment,
       approvePayment,
       rejectPayment,
+      revertPayment,
       markCashPayment,
       addRound,
+      updateRound,
       removeRound,
       toggleRoundStatus,
       addStudent,
+      updateStudent,
       removeStudent,
       importStudents,
       addExpense,
@@ -839,6 +959,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       getLatestRejectedPayment,
       getUnpaidRounds,
       getPendingPayments,
+      getPaymentHistory,
       getRoundStats,
       getTotalBalance,
       getTotalIncome,
@@ -862,11 +983,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       submitPayment,
       approvePayment,
       rejectPayment,
+      revertPayment,
       markCashPayment,
       addRound,
+      updateRound,
       removeRound,
       toggleRoundStatus,
       addStudent,
+      updateStudent,
       removeStudent,
       importStudents,
       addExpense,
@@ -881,6 +1005,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       getLatestRejectedPayment,
       getUnpaidRounds,
       getPendingPayments,
+      getPaymentHistory,
       getRoundStats,
       getTotalBalance,
       getTotalIncome,
