@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef, useMemo } from "react";
-import BottomNav from "@/components/BottomNav";
 import Card from "@/components/Card";
 import { useApp } from "@/store/AppContext";
 import { AccountSettings } from "@/types";
@@ -457,7 +456,6 @@ export default function AdminPage() {
             </button>
           </div>
         </div>
-        <BottomNav />
       </div>
     );
   }
@@ -2002,8 +2000,6 @@ export default function AdminPage() {
           />
         </div>
       )}
-
-      <BottomNav />
     </div>
   );
 }

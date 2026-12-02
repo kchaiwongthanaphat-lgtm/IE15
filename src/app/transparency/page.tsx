@@ -2,7 +2,6 @@
 
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import BottomNav from "@/components/BottomNav";
 import Card from "@/components/Card";
 import StatusBadge from "@/components/StatusBadge";
 import { useApp } from "@/store/AppContext";
@@ -865,8 +864,6 @@ export default function TransparencyPage() {
           </div>
         )}
       </div>
-
-      <BottomNav />
     </div>
   );
 }

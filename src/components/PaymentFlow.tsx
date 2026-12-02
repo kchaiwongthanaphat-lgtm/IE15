@@ -6,7 +6,6 @@ import { Student, FeeRound, PaymentStatus } from "@/types";
 import { useApp } from "@/store/AppContext";
 import Card from "@/components/Card";
 import StatusBadge from "@/components/StatusBadge";
-import BottomNav from "@/components/BottomNav";
 import {
   ArrowLeft,
   Copy,
@@ -203,7 +202,6 @@ export default function PaymentFlow({
             กลับหน้าหลัก
           </button>
         </div>
-        <BottomNav />
       </div>
     );
   }
@@ -653,7 +651,6 @@ export default function PaymentFlow({
           </>
         )}
       </div>
-      <BottomNav />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_Thai } from "next/font/google";
 import { AppProvider } from "@/store/AppContext";
+import BottomNav from "@/components/BottomNav";
 import "./globals.css";
 
 const notoSansThai = Noto_Sans_Thai({
@@ -26,7 +27,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="th" data-scroll-behavior="smooth" className={`${notoSansThai.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <div className="min-h-screen w-full max-w-md mx-auto bg-slate-50 shadow-[0_0_40px_rgba(15,23,42,0.06)] relative">
-          <AppProvider>{children}</AppProvider>
+          <AppProvider>
+            {children}
+            <BottomNav />
+          </AppProvider>
         </div>
       </body>
     </html>

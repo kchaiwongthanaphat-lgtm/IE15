@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import BottomNav from "@/components/BottomNav";
 import { useApp } from "@/store/AppContext";
 import { formatCurrency } from "@/lib/promptpay";
 import {
@@ -378,8 +377,6 @@ export default function MemberPage() {
           </div>
         )}
       </div>
-
-      <BottomNav />
     </div>
   );
 }
