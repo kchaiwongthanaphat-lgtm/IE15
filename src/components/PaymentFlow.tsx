@@ -19,9 +19,15 @@ import {
   QrCode,
   ShieldCheck,
 } from "lucide-react";
-import { formatCurrency, formatThaiDate, generatePromptPayPayload } from "@/lib/promptpay";
+import {
+  formatCurrency,
+  formatThaiDate,
+  generatePromptPayPayload,
+  getBangkokTodayYmd,
+  getDueDateInfo,
+} from "@/lib/promptpay";
 import { scanSlipQRCode, ParsedSlipQR } from "@/lib/qr-scanner";
-import { compressImageDataUrl } from "@/lib/image";
+import { uploadMediaImage } from "@/lib/storage";
 import { copyToClipboard } from "@/lib/clipboard";
 
 interface Props {
@@ -49,6 +55,8 @@ export default function PaymentFlow({
   );
   const [step, setStep] = useState<"select" | "pay" | "upload" | "done">("select");
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
+  const [storedSlipUrl, setStoredSlipUrl] = useState<string | null>(null);
+  const [todayYmd, setTodayYmd] = useState("");
   const [qrResult, setQrResult] = useState<ParsedSlipQR | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -61,6 +69,11 @@ export default function PaymentFlow({
   const totalAmount = unpaidRounds
     .filter((r) => selectedRoundIds.includes(r.id))
     .reduce((sum, r) => sum + r.amount, 0);
+
+  useEffect(() => {
+    const id = setTimeout(() => setTodayYmd(getBangkokTodayYmd()), 0);
+    return () => clearTimeout(id);
+  }, []);
 
   useEffect(() => {
     if (settings.qrImageUrl || !settings.promptpayId) {
@@ -142,8 +155,9 @@ export default function PaymentFlow({
         } catch {
           setQrResult({ found: false });
         }
-        const compressed = await compressImageDataUrl(rawDataUrl, 1000, 0.75);
-        setSlipPreview(compressed);
+        const uploaded = await uploadMediaImage(rawDataUrl, "slips", 840, 0.72);
+        setSlipPreview(uploaded.previewUrl);
+        setStoredSlipUrl(uploaded.storedUrl);
         setIsScanning(false);
       };
       reader.readAsDataURL(file);
@@ -160,7 +174,7 @@ export default function PaymentFlow({
         studentId: student.id,
         roundIds: selectedRoundIds,
         totalAmount,
-        slipDataUrl: slipPreview,
+        slipDataUrl: storedSlipUrl || slipPreview,
         transRef: qrResult?.transRef,
         qrRawPayload: qrResult?.rawPayload,
         qrStatus: qrResult?.found ? "readable" : "unreadable",
@@ -377,7 +391,28 @@ export default function PaymentFlow({
                           className="w-5 h-5 rounded-md accent-indigo-600"
                         />
                         <div className="flex-1 min-w-0">
-                          <div className="text-sm font-bold text-slate-900">{r.title}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-bold text-slate-900">{r.title}</span>
+                            {(() => {
+                              const dueInfo = getDueDateInfo(r.dueDate, todayYmd);
+                              if (!dueInfo) return null;
+                              return (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    dueInfo.tone === "overdue"
+                                      ? "bg-rose-100 text-rose-700"
+                                      : dueInfo.tone === "today"
+                                      ? "bg-orange-100 text-orange-700"
+                                      : dueInfo.tone === "soon"
+                                      ? "bg-amber-100 text-amber-800"
+                                      : "bg-slate-100 text-slate-500"
+                                  }`}
+                                >
+                                  {dueInfo.label}
+                                </span>
+                              );
+                            })()}
+                          </div>
                           {r.description && (
                             <div className="text-xs text-slate-500 mt-0.5">{r.description}</div>
                           )}
@@ -563,6 +598,7 @@ export default function PaymentFlow({
                     <button
                       onClick={() => {
                         setSlipPreview(null);
+                        setStoredSlipUrl(null);
                         setQrResult(null);
                         setSubmitError(null);
                         if (fileRef.current) fileRef.current.value = "";

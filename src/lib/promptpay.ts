@@ -83,3 +83,60 @@ export function formatThaiDateTime(dateStr: string): string {
     minute: '2-digit',
   });
 }
+
+export function getBangkokTodayYmd(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+export interface DueDateInfo {
+  label: string;
+  tone: 'overdue' | 'today' | 'soon' | 'normal';
+  diffDays: number;
+}
+
+export function getDueDateInfo(dueDate: string, todayYmd: string): DueDateInfo | null {
+  if (!dueDate || !todayYmd) return null;
+  const dueMatch = dueDate.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const todayMatch = todayYmd.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dueMatch || !todayMatch) return null;
+
+  const dueUtc = Date.UTC(Number(dueMatch[1]), Number(dueMatch[2]) - 1, Number(dueMatch[3]));
+  const todayUtc = Date.UTC(
+    Number(todayMatch[1]),
+    Number(todayMatch[2]) - 1,
+    Number(todayMatch[3])
+  );
+  const diffDays = Math.round((dueUtc - todayUtc) / 86400000);
+
+  if (diffDays < 0) {
+    return {
+      label: `เลยกำหนด ${Math.abs(diffDays)} วัน`,
+      tone: 'overdue',
+      diffDays,
+    };
+  }
+  if (diffDays === 0) {
+    return {
+      label: 'ครบกำหนดวันนี้!',
+      tone: 'today',
+      diffDays,
+    };
+  }
+  if (diffDays <= 3) {
+    return {
+      label: `เหลืออีก ${diffDays} วัน`,
+      tone: 'soon',
+      diffDays,
+    };
+  }
+  return {
+    label: `กำหนด ${formatThaiDate(dueDate)}`,
+    tone: 'normal',
+    diffDays,
+  };
+}

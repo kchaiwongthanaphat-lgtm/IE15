@@ -265,6 +265,15 @@ Deno.serve(async (req: Request) => {
         },
         body: JSON.stringify({ data: qrPayload }),
       });
+    } else if (/^https?:\/\//i.test(slipDataUrl || "")) {
+      slipokRes = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "x-authorization": apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ url: slipDataUrl }),
+      });
     } else {
       const img = dataUrlToBlob(slipDataUrl!);
       if (!img) {

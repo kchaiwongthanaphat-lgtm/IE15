@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { useApp } from "@/store/AppContext";
-import { formatCurrency } from "@/lib/promptpay";
+import { formatCurrency, getBangkokTodayYmd, getDueDateInfo } from "@/lib/promptpay";
 import {
   Search,
   ChevronRight,
@@ -34,14 +34,17 @@ export default function MemberPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<QuickFilter>("all");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [todayYmd, setTodayYmd] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const sid = params.get("student");
-    if (sid) {
-      const timer = setTimeout(() => setSelectedStudentId(sid), 0);
-      return () => clearTimeout(timer);
-    }
+    const today = getBangkokTodayYmd();
+    const timer = setTimeout(() => {
+      setTodayYmd(today);
+      if (sid) setSelectedStudentId(sid);
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const openRounds = useMemo(() => rounds.filter((r) => r.status === "open"), [rounds]);
@@ -179,15 +182,44 @@ export default function MemberPage() {
           </div>
         ) : primaryOpenRound && primaryStats ? (
           <div className="relative bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl p-3.5 shadow-inner">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-100">
-                <Sparkles size={12} /> กำลังเปิดรับชำระ
-              </span>
+            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-100">
+                  <Sparkles size={12} /> กำลังเปิดรับชำระ
+                </span>
+                {(() => {
+                  const dueInfo = getDueDateInfo(primaryOpenRound.dueDate, todayYmd);
+                  if (!dueInfo) return null;
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        dueInfo.tone === "overdue"
+                          ? "bg-rose-500 text-white shadow-xs"
+                          : dueInfo.tone === "today"
+                          ? "bg-orange-500 text-white shadow-xs"
+                          : dueInfo.tone === "soon"
+                          ? "bg-amber-300 text-amber-950"
+                          : "bg-white/15 text-indigo-100"
+                      }`}
+                    >
+                      {(dueInfo.tone === "overdue" ||
+                        dueInfo.tone === "today" ||
+                        dueInfo.tone === "soon") && <Clock size={10} />}
+                      {dueInfo.label}
+                    </span>
+                  );
+                })()}
+              </div>
               <span className="text-xs font-bold bg-white text-indigo-600 px-2.5 py-0.5 rounded-full shadow-xs">
                 {formatCurrency(primaryOpenRound.amount)} ฿/คน
               </span>
             </div>
             <div className="text-base font-bold">{primaryOpenRound.title}</div>
+            {openRounds.length > 1 && (
+              <div className="text-[11px] text-indigo-100/90 mt-0.5">
+                + อีก {openRounds.length - 1} รอบที่เปิดรับชำระอยู่ในขณะนี้
+              </div>
+            )}
             <div className="mt-2.5">
               <div className="flex justify-between text-[11px] text-indigo-100 mb-1">
                 <span>จ่ายแล้ว {primaryStats.paid} คน (รอตรวจ {primaryStats.pending})</span>

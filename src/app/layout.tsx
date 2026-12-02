@@ -14,12 +14,26 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: "cover",
   themeColor: "#4f46e5",
 };
 
 export const metadata: Metadata = {
   title: "ระบบเก็บเงินห้อง | Class Fund Manager",
   description: "ระบบบริหารจัดการเงินห้อง ตรวจสอบสถานะการชำระเงิน โปร่งใส ตรวจสอบได้",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "เงินห้อง",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

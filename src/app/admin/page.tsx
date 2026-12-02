@@ -5,7 +5,7 @@ import Card from "@/components/Card";
 import { useApp } from "@/store/AppContext";
 import { AccountSettings, SlipOkConfig } from "@/types";
 import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/promptpay";
-import { compressImageDataUrl } from "@/lib/image";
+import { uploadMediaImage } from "@/lib/storage";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   exportRoundExcel,
@@ -44,6 +44,8 @@ import {
   Sparkles,
   RefreshCw,
   KeyRound,
+  Link2,
+  Check,
 } from "lucide-react";
 
 type Tab = "queue" | "rounds" | "members" | "expenses" | "settings";
@@ -156,12 +158,13 @@ function SettingsPanel({
             if (!file) return;
             const reader = new FileReader();
             reader.onload = async (ev) => {
-              const compressed = await compressImageDataUrl(
+              const uploaded = await uploadMediaImage(
                 ev.target?.result as string,
+                "qr",
                 800,
                 0.85
               );
-              setQrPreview(compressed);
+              setQrPreview(uploaded.storedUrl);
             };
             reader.readAsDataURL(file);
           }}
@@ -484,9 +487,11 @@ export default function AdminPage() {
     getPaymentHistory,
     getRoundStats,
     approvePayment,
+    approvePaymentsBatch,
     rejectPayment,
     revertPayment,
     markCashPayment,
+    markCashPaymentsBatch,
     addRound,
     updateRound,
     removeRound,
@@ -549,9 +554,14 @@ export default function AdminPage() {
     return () => clearTimeout(id);
   }, []);
 
-  // Cash payment
+  // Cash payment (multi-select batch)
   const [cashRoundId, setCashRoundId] = useState("");
   const [cashStudentSearch, setCashStudentSearch] = useState("");
+  const [selectedCashStudentIds, setSelectedCashStudentIds] = useState<string[]>([]);
+
+  // Batch slip approval
+  const [selectedSlipIds, setSelectedSlipIds] = useState<string[]>([]);
+  const [copiedMemberLinkId, setCopiedMemberLinkId] = useState<string | null>(null);
 
   // Members tab UI
   const [showAddMember, setShowAddMember] = useState(false);
@@ -847,36 +857,123 @@ export default function AdminPage() {
                 </p>
               </Card>
             ) : (
-              pendingPayments.map((p) => {
-                const roundNames = p.roundIds
-                  .map((rid) => rounds.find((r) => r.id === rid)?.title)
-                  .filter(Boolean)
-                  .join(", ");
-                const isBusy = busyKey === p.id;
+              <>
+                {(() => {
+                  const activeSelected = selectedSlipIds.filter((id) =>
+                    pendingPayments.some((p) => p.id === id)
+                  );
+                  const readableIds = pendingPayments
+                    .filter((p) => p.qrStatus === "readable")
+                    .map((p) => p.id);
+                  const allSelected =
+                    pendingPayments.length > 0 && activeSelected.length === pendingPayments.length;
 
-                return (
-                  <Card key={p.id}>
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 font-bold text-sm flex items-center justify-center">
-                          {p.student.studentNo}
+                  return (
+                    <Card className="p-3! bg-slate-50/80 border-slate-200/80">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={allSelected}
+                              onChange={() =>
+                                setSelectedSlipIds(
+                                  allSelected ? [] : pendingPayments.map((p) => p.id)
+                                )
+                              }
+                              className="w-4 h-4 accent-indigo-600 rounded"
+                            />
+                            เลือกทั้งหมด ({pendingPayments.length})
+                          </label>
+                          {readableIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSlipIds(readableIds)}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-50 transition-colors"
+                            >
+                              เลือกที่ QR ผ่าน ({readableIds.length})
+                            </button>
+                          )}
                         </div>
-                        <div>
-                          <div className="text-sm font-bold text-slate-900">
-                            {p.student.firstName} {p.student.lastName}
+
+                        {activeSelected.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={busyKey === "batch-approve"}
+                            onClick={async () => {
+                              setBusyKey("batch-approve");
+                              const res = await approvePaymentsBatch(activeSelected);
+                              setBusyKey(null);
+                              if (!res.success) {
+                                showError(res.error || "อนุมัติแบบชุดไม่สำเร็จ");
+                                return;
+                              }
+                              const count = activeSelected.length;
+                              setSelectedSlipIds([]);
+                              showToast(`อนุมัติสลิป ${count} รายการเรียบร้อยแล้ว`);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-60"
+                          >
+                            {busyKey === "batch-approve" ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <CheckCircle2 size={13} />
+                            )}
+                            อนุมัติที่เลือก ({activeSelected.length} ใบ)
+                          </button>
+                        )}
+                      </div>
+                    </Card>
+                  );
+                })()}
+
+                {pendingPayments.map((p) => {
+                  const roundNames = p.roundIds
+                    .map((rid) => rounds.find((r) => r.id === rid)?.title)
+                    .filter(Boolean)
+                    .join(", ");
+                  const isBusy = busyKey === p.id;
+                  const isChecked = selectedSlipIds.includes(p.id);
+
+                  return (
+                    <Card
+                      key={p.id}
+                      className={isChecked ? "ring-2 ring-indigo-500/40 border-indigo-300" : ""}
+                    >
+                      <div className="flex items-start justify-between mb-3">
+                        <div className="flex items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() =>
+                              setSelectedSlipIds((prev) =>
+                                prev.includes(p.id)
+                                  ? prev.filter((id) => id !== p.id)
+                                  : [...prev, p.id]
+                              )
+                            }
+                            aria-label={`เลือกสลิปของ ${p.student.firstName}`}
+                            className="w-4 h-4 accent-indigo-600 rounded shrink-0"
+                          />
+                          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 font-bold text-sm flex items-center justify-center">
+                            {p.student.studentNo}
                           </div>
-                          <div className="text-xs text-slate-500">{p.student.nickname}</div>
+                          <div>
+                            <div className="text-sm font-bold text-slate-900">
+                              {p.student.firstName} {p.student.lastName}
+                            </div>
+                            <div className="text-xs text-slate-500">{p.student.nickname}</div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-lg font-bold text-indigo-600">
+                            {formatCurrency(p.totalAmount)} ฿
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {formatThaiDateTime(p.paidAt)}
+                          </div>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <div className="text-lg font-bold text-indigo-600">
-                          {formatCurrency(p.totalAmount)} ฿
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          {formatThaiDateTime(p.paidAt)}
-                        </div>
-                      </div>
-                    </div>
 
                     <div className="text-xs font-medium text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl mb-2.5">
                       รายการ: <span className="font-bold text-slate-800">{roundNames}</span>
@@ -1062,7 +1159,8 @@ export default function AdminPage() {
                     )}
                   </Card>
                 );
-              })
+              })}
+              </>
             )}
 
             {/* Approval & Rejection History */}
@@ -1335,15 +1433,17 @@ export default function AdminPage() {
               </div>
             )}
 
-            {/* Panel 2: Cash Payment */}
+            {/* Panel 2: Cash Payment (Multi-select Batch) */}
             {openRoundPanel === "cash" && (
               <div className="animate-slide-up">
               <Card className="border-emerald-200 bg-emerald-50/20">
-                <div className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center">
-                    <Banknote size={14} />
-                  </span>
-                  บันทึกเพื่อนจ่ายเงินสด
+                <div className="text-sm font-bold text-slate-800 mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                      <Banknote size={14} />
+                    </span>
+                    บันทึกเพื่อนจ่ายเงินสด (เลือกได้หลายคน)
+                  </div>
                 </div>
                 <div className="space-y-3">
                   <div>
@@ -1352,7 +1452,10 @@ export default function AdminPage() {
                     </label>
                     <select
                       value={cashRoundId}
-                      onChange={(e) => setCashRoundId(e.target.value)}
+                      onChange={(e) => {
+                        setCashRoundId(e.target.value);
+                        setSelectedCashStudentIds([]);
+                      }}
                       className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                     >
                       <option value="">-- เลือกรอบเก็บเงิน --</option>
@@ -1367,57 +1470,182 @@ export default function AdminPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      2. พิมพ์ชื่อหรือเลขที่เพื่อน
+                      2. เลือกเพื่อนที่จ่ายเงินสด (พิมพ์ค้นหาหรือติ๊กหลายคนพร้อมกัน)
                     </label>
                     <input
                       type="text"
-                      placeholder="พิมพ์เลขที่, ชื่อจริง หรือชื่อเล่น"
+                      placeholder="พิมพ์เลขที่, ชื่อจริง หรือชื่อเล่น (หรือเว้นว่างเพื่อดูทั้งหมด)"
                       value={cashStudentSearch}
                       onChange={(e) => setCashStudentSearch(e.target.value)}
                       className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                     />
                   </div>
-                  {cashRoundId && cashStudentSearch && (
-                    <div className="max-h-44 overflow-y-auto space-y-1.5">
-                      {students
-                        .filter((s) => {
-                          const q = cashStudentSearch.toLowerCase();
-                          return (
-                            s.isActive &&
-                            getStudentPaymentStatus(s.id, cashRoundId) === "unpaid" &&
-                            (s.studentNo.toString().includes(q) ||
-                              s.firstName.toLowerCase().includes(q) ||
-                              s.lastName.toLowerCase().includes(q) ||
-                              s.nickname.toLowerCase().includes(q))
-                          );
-                        })
-                        .map((s) => (
+                  {cashRoundId && (() => {
+                    const selectedCashRound = rounds.find((r) => r.id === cashRoundId);
+                    const q = cashStudentSearch.trim().toLowerCase();
+                    const unpaidCandidates = students
+                      .filter(
+                        (s) =>
+                          s.isActive &&
+                          getStudentPaymentStatus(s.id, cashRoundId) === "unpaid" &&
+                          (!q ||
+                            s.studentNo.toString().includes(q) ||
+                            s.firstName.toLowerCase().includes(q) ||
+                            s.lastName.toLowerCase().includes(q) ||
+                            s.nickname.toLowerCase().includes(q))
+                      )
+                      .sort((a, b) => a.studentNo - b.studentNo);
+
+                    const validSelected = selectedCashStudentIds.filter((id) =>
+                      students.some(
+                        (s) =>
+                          s.id === id &&
+                          s.isActive &&
+                          getStudentPaymentStatus(s.id, cashRoundId) === "unpaid"
+                      )
+                    );
+                    const allVisibleSelected =
+                      unpaidCandidates.length > 0 &&
+                      unpaidCandidates.every((s) => validSelected.includes(s.id));
+
+                    return (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between text-xs px-0.5">
+                          <span className="text-slate-500">
+                            ค้างจ่าย {unpaidCandidates.length} คน
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {unpaidCandidates.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (allVisibleSelected) {
+                                    const visibleSet = new Set(unpaidCandidates.map((s) => s.id));
+                                    setSelectedCashStudentIds((prev) =>
+                                      prev.filter((id) => !visibleSet.has(id))
+                                    );
+                                  } else {
+                                    setSelectedCashStudentIds((prev) =>
+                                      Array.from(
+                                        new Set([...prev, ...unpaidCandidates.map((s) => s.id)])
+                                      )
+                                    );
+                                  }
+                                }}
+                                className="text-emerald-700 font-semibold hover:underline"
+                              >
+                                {allVisibleSelected ? "ยกเลิกที่แสดง" : "เลือกทั้งหมดที่แสดง"}
+                              </button>
+                            )}
+                            {validSelected.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCashStudentIds([])}
+                                className="text-slate-400 hover:text-slate-600"
+                              >
+                                ล้าง ({validSelected.length})
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {unpaidCandidates.length === 0 ? (
+                          <p className="text-xs text-slate-400 text-center py-4 bg-white rounded-xl border border-slate-200/70">
+                            {q ? "ไม่พบเพื่อนที่ค้างจ่ายตามคำค้นหา" : "รอบนี้ไม่มีเพื่อนค้างจ่ายแล้ว"}
+                          </p>
+                        ) : (
+                          <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+                            {unpaidCandidates.map((s) => {
+                              const checked = validSelected.includes(s.id);
+                              return (
+                                <div
+                                  key={s.id}
+                                  className={`px-3 py-2 bg-white border rounded-xl text-sm flex items-center justify-between gap-2 transition-colors ${
+                                    checked
+                                      ? "border-emerald-400 bg-emerald-50/40"
+                                      : "border-slate-200 hover:border-emerald-300"
+                                  }`}
+                                >
+                                  <label className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer select-none">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setSelectedCashStudentIds((prev) =>
+                                          prev.includes(s.id)
+                                            ? prev.filter((id) => id !== s.id)
+                                            : [...prev, s.id]
+                                        )
+                                      }
+                                      className="w-4 h-4 accent-emerald-600 rounded shrink-0"
+                                    />
+                                    <span className="truncate font-medium text-slate-800">
+                                      {s.studentNo}. {s.firstName} {s.lastName} ({s.nickname})
+                                    </span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    disabled={busyKey === `cash-${s.id}`}
+                                    onClick={async () => {
+                                      setBusyKey(`cash-${s.id}`);
+                                      const res = await markCashPayment(s.id, cashRoundId);
+                                      setBusyKey(null);
+                                      if (!res.success) {
+                                        showError(res.error || "บันทึกเงินสดไม่สำเร็จ");
+                                        return;
+                                      }
+                                      setSelectedCashStudentIds((prev) =>
+                                        prev.filter((id) => id !== s.id)
+                                      );
+                                      showToast(
+                                        `บันทึก ${s.firstName} (${s.nickname}) จ่ายเงินสดเรียบร้อย`
+                                      );
+                                    }}
+                                    className="text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg shrink-0 disabled:opacity-50"
+                                  >
+                                    {busyKey === `cash-${s.id}` ? "กำลังทำ..." : "+ ทันที"}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {validSelected.length > 0 && (
                           <button
-                            key={s.id}
-                            disabled={busyKey === `cash-${s.id}`}
+                            type="button"
+                            disabled={busyKey === "batch-cash"}
                             onClick={async () => {
-                              setBusyKey(`cash-${s.id}`);
-                              const res = await markCashPayment(s.id, cashRoundId);
+                              setBusyKey("batch-cash");
+                              const res = await markCashPaymentsBatch(validSelected, cashRoundId);
                               setBusyKey(null);
                               if (!res.success) {
-                                showError(res.error || "บันทึกเงินสดไม่สำเร็จ");
+                                showError(res.error || "บันทึกจ่ายเงินสดหลายคนไม่สำเร็จ");
                                 return;
                               }
-                              setCashStudentSearch("");
-                              showToast(`บันทึก ${s.firstName} (${s.nickname}) จ่ายเงินสดเรียบร้อย`);
+                              const count = validSelected.length;
+                              setSelectedCashStudentIds([]);
+                              showToast(`บันทึกจ่ายเงินสด ${count} คนเรียบร้อยแล้ว`);
                             }}
-                            className="w-full text-left px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-emerald-50 hover:border-emerald-300 flex items-center justify-between disabled:opacity-50"
+                            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
                           >
-                            <span className="truncate pr-2">
-                              {s.studentNo}. {s.firstName} {s.lastName} ({s.nickname})
-                            </span>
-                            <span className="text-xs font-bold text-emerald-600 shrink-0">
-                              {busyKey === `cash-${s.id}` ? "กำลังบันทึก..." : "+ รับเงินสด"}
-                            </span>
+                            {busyKey === "batch-cash" ? (
+                              <Loader2 size={16} className="animate-spin" />
+                            ) : (
+                              <CheckCircle2 size={16} />
+                            )}
+                            บันทึกจ่ายเงินสดที่เลือก ({validSelected.length} คน
+                            {selectedCashRound
+                              ? ` · รวม ${formatCurrency(
+                                  validSelected.length * selectedCashRound.amount
+                                )} ฿`
+                              : ""}
+                            )
                           </button>
-                        ))}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </Card>
               </div>
@@ -1855,6 +2083,26 @@ export default function AdminPage() {
                       ) : (
                         <div className="flex items-center gap-1 shrink-0">
                           <button
+                            type="button"
+                            onClick={async () => {
+                              const url = `${window.location.origin}/?student=${s.id}`;
+                              const ok = await copyToClipboard(url);
+                              if (ok) {
+                                setCopiedMemberLinkId(s.id);
+                                showToast(`คัดลอกลิงก์จ่ายเงินของ ${s.nickname || s.firstName} แล้ว`);
+                                setTimeout(() => setCopiedMemberLinkId(null), 1800);
+                              }
+                            }}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              copiedMemberLinkId === s.id
+                                ? "bg-emerald-50 text-emerald-600"
+                                : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+                            }`}
+                            title="คัดลอกลิงก์ทวงเงินเฉพาะบุคคล"
+                          >
+                            {copiedMemberLinkId === s.id ? <Check size={14} /> : <Link2 size={14} />}
+                          </button>
+                          <button
                             onClick={() => {
                               if (editingStudentId === s.id) {
                                 setEditingStudentId(null);
@@ -2123,12 +2371,13 @@ export default function AdminPage() {
                         if (!file) return;
                         const reader = new FileReader();
                         reader.onload = async (ev) => {
-                          const compressed = await compressImageDataUrl(
+                          const uploaded = await uploadMediaImage(
                             ev.target?.result as string,
-                            1000,
-                            0.75
+                            "receipts",
+                            840,
+                            0.72
                           );
-                          setExpReceiptPreview(compressed);
+                          setExpReceiptPreview(uploaded.storedUrl);
                         };
                         reader.readAsDataURL(file);
                       }}

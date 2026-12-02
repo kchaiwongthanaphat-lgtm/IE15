@@ -251,9 +251,11 @@ interface AppActions {
     detectedAmount?: number;
   }) => Promise<SubmitPaymentResult>;
   approvePayment: (paymentId: string) => Promise<ActionResult>;
+  approvePaymentsBatch: (paymentIds: string[]) => Promise<ActionResult>;
   rejectPayment: (paymentId: string, reason: string) => Promise<ActionResult>;
   revertPayment: (paymentId: string) => Promise<ActionResult>;
   markCashPayment: (studentId: string, roundId: string) => Promise<ActionResult>;
+  markCashPaymentsBatch: (studentIds: string[], roundId: string) => Promise<ActionResult>;
   addRound: (r: Omit<FeeRound, "id" | "createdAt">) => Promise<ActionResult>;
   updateRound: (r: {
     id: string;
@@ -665,6 +667,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [runAdminRpc]
   );
 
+  const approvePaymentsBatch = useCallback(
+    (paymentIds: string[]) =>
+      runAdminRpc("admin_approve_payments_batch", { p_payment_ids: paymentIds }),
+    [runAdminRpc]
+  );
+
   const rejectPayment = useCallback(
     (paymentId: string, reason: string) =>
       runAdminRpc("admin_reject_payment", { p_payment_id: paymentId, p_reason: reason }),
@@ -710,6 +718,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const markCashPayment = useCallback(
     (studentId: string, roundId: string) =>
       runAdminRpc("admin_mark_cash_payment", { p_student_id: studentId, p_round_id: roundId }),
+    [runAdminRpc]
+  );
+
+  const markCashPaymentsBatch = useCallback(
+    (studentIds: string[], roundId: string) =>
+      runAdminRpc("admin_mark_cash_payments_batch", {
+        p_student_ids: studentIds,
+        p_round_id: roundId,
+      }),
     [runAdminRpc]
   );
 
@@ -1124,9 +1141,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshData,
       submitPayment,
       approvePayment,
+      approvePaymentsBatch,
       rejectPayment,
       revertPayment,
       markCashPayment,
+      markCashPaymentsBatch,
       addRound,
       updateRound,
       removeRound,
@@ -1173,9 +1192,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshData,
       submitPayment,
       approvePayment,
+      approvePaymentsBatch,
       rejectPayment,
       revertPayment,
       markCashPayment,
+      markCashPaymentsBatch,
       addRound,
       updateRound,
       removeRound,

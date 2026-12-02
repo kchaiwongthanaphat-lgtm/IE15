@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Card from "@/components/Card";
 import StatusBadge from "@/components/StatusBadge";
 import { useApp } from "@/store/AppContext";
+import { copyToClipboard } from "@/lib/clipboard";
 import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/promptpay";
 import {
   exportRoundExcel,
@@ -27,6 +28,8 @@ import {
   Clock,
   FileSpreadsheet,
   BarChart3,
+  Link2,
+  Check,
 } from "lucide-react";
 
 function formatShortThaiMonth(ym: string): string {
@@ -75,6 +78,7 @@ export default function TransparencyPage() {
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [selectedExportMonth, setSelectedExportMonth] = useState<string>("");
   const [selectedChartMonth, setSelectedChartMonth] = useState<string>("");
+  const [copiedLinkStudentId, setCopiedLinkStudentId] = useState<string | null>(null);
 
   const availableMonths = useMemo(
     () =>
@@ -670,6 +674,29 @@ export default function TransparencyPage() {
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           <StatusBadge status={status} />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const url = `${window.location.origin}/?student=${student.id}`;
+                              const ok = await copyToClipboard(url);
+                              if (ok) {
+                                setCopiedLinkStudentId(student.id);
+                                setTimeout(() => setCopiedLinkStudentId(null), 1800);
+                              }
+                            }}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              copiedLinkStudentId === student.id
+                                ? "bg-emerald-50 text-emerald-600"
+                                : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                            }`}
+                            title="คัดลอกลิงก์จ่ายเงินเฉพาะบุคคล"
+                          >
+                            {copiedLinkStudentId === student.id ? (
+                              <Check size={14} />
+                            ) : (
+                              <Link2 size={14} />
+                            )}
+                          </button>
                           {canQuickPay && (
                             <button
                               onClick={() => router.push(`/?student=${student.id}`)}
