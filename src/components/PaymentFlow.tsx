@@ -293,9 +293,12 @@ export default function PaymentFlow({
                           <StatusBadge status={status} />
                         </div>
                         {rejected && (
-                          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
-                            ⚠️ สลิปก่อนหน้าถูกปฏิเสธ
-                            {rejected.rejectReason ? `: ${rejected.rejectReason}` : ""} — กรุณาส่งใหม่
+                          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl flex items-start gap-2">
+                            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600" />
+                            <span>
+                              สลิปก่อนหน้าถูกปฏิเสธ
+                              {rejected.rejectReason ? `: ${rejected.rejectReason}` : ""} — กรุณาส่งใหม่
+                            </span>
                           </div>
                         )}
                       </div>
@@ -310,7 +313,7 @@ export default function PaymentFlow({
                 <div className="w-16 h-16 mx-auto rounded-full bg-emerald-50 flex items-center justify-center mb-3">
                   <CheckCircle2 size={36} className="text-emerald-500" />
                 </div>
-                <p className="text-base font-bold text-slate-800">ไม่มีรายการค้างชำระ 🎉</p>
+                <p className="text-base font-bold text-slate-800">ไม่มีรายการค้างชำระ</p>
                 <p className="text-xs text-slate-500 mt-1">
                   คุณจ่ายครบหรือส่งสลิปรอตรวจสอบครบแล้ว
                 </p>

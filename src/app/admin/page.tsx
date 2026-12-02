@@ -40,6 +40,7 @@ import {
   Pencil,
   RotateCcw,
   History,
+  ShieldCheck,
 } from "lucide-react";
 
 type Tab = "queue" | "rounds" | "members" | "expenses" | "settings";
@@ -404,9 +405,9 @@ export default function AdminPage() {
   if (!isAdminLoggedIn) {
     return (
       <div className="min-h-screen pb-24 flex flex-col items-center justify-center px-6">
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-7 w-full">
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-[0_8px_30px_rgba(15,23,42,0.06)] p-7 w-full">
           <div className="text-center mb-6">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-indigo-50 flex items-center justify-center mb-3">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-indigo-50 to-violet-50 border border-indigo-100/80 flex items-center justify-center mb-3 shadow-xs">
               <Lock size={28} className="text-indigo-600" />
             </div>
             <h2 className="text-lg font-bold text-slate-900">เข้าสู่ระบบเหรัญญิก</h2>
@@ -444,7 +445,7 @@ export default function AdminPage() {
             <button
               onClick={() => void handleLogin()}
               disabled={isLoggingIn || isLoading}
-              className="w-full py-3.5 bg-indigo-600 text-white rounded-2xl font-semibold hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-60 flex items-center justify-center gap-2"
+              className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-2xl font-semibold hover:opacity-95 transition-all shadow-[0_4px_14px_rgba(79,70,229,0.25)] disabled:opacity-60 flex items-center justify-center gap-2"
             >
               {isLoggingIn ? (
                 <>
@@ -485,32 +486,37 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen pb-24">
       {/* Admin Top Header */}
-      <div className="bg-white border-b border-slate-200/80 px-4 pt-5 pb-3 sticky top-0 z-20">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h1 className="text-lg font-bold text-slate-900">🛡️ แอดมิน</h1>
-            <p className="text-xs text-slate-500">
-              รอตรวจ {pendingPayments.length} สลิป · {rounds.length} รอบเก็บเงิน
-            </p>
+      <div className="bg-white/90 backdrop-blur-md border-b border-slate-200/75 shadow-[0_2px_12px_rgba(15,23,42,0.03)] px-4 pt-5 pb-3.5 sticky top-0 z-20">
+        <div className="flex items-center justify-between mb-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(79,70,229,0.25)] shrink-0">
+              <ShieldCheck size={18} />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-slate-900 leading-tight">แอดมิน</h1>
+              <p className="text-[11px] text-slate-500">
+                รอตรวจ {pendingPayments.length} สลิป · {rounds.length} รอบเก็บเงิน
+              </p>
+            </div>
           </div>
           <button
             onClick={logoutAdmin}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/80 text-xs font-semibold text-slate-600 transition-colors border border-slate-200/60"
           >
             <LogOut size={14} /> ออก
           </button>
         </div>
 
         {/* Clean Tab Bar */}
-        <div className="flex gap-1 overflow-x-auto pb-0.5">
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
           {TABS.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all whitespace-nowrap ${
                 activeTab === tab.id
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-[0_2px_8px_rgba(79,70,229,0.25)]"
+                  : "bg-slate-100/90 text-slate-600 hover:bg-slate-200/80"
               }`}
             >
               <tab.icon size={13} />
@@ -884,8 +890,11 @@ export default function AdminPage() {
             {openRoundPanel === "create" && (
               <div className="animate-slide-up">
               <Card className="border-indigo-200 bg-indigo-50/20">
-                <div className="text-sm font-bold text-slate-800 mb-3">
-                  ➕ สร้างรอบเก็บเงินใหม่
+                <div className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                    <Plus size={14} />
+                  </span>
+                  สร้างรอบเก็บเงินใหม่
                 </div>
                 <div className="space-y-3">
                   <div>
@@ -980,8 +989,11 @@ export default function AdminPage() {
             {openRoundPanel === "cash" && (
               <div className="animate-slide-up">
               <Card className="border-emerald-200 bg-emerald-50/20">
-                <div className="text-sm font-bold text-slate-800 mb-3">
-                  💵 บันทึกเพื่อนจ่ายเงินสด
+                <div className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                    <Banknote size={14} />
+                  </span>
+                  บันทึกเพื่อนจ่ายเงินสด
                 </div>
                 <div className="space-y-3">
                   <div>

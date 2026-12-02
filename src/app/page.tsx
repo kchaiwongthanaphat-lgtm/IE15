@@ -13,6 +13,7 @@ import {
   AlertCircle,
   AlertTriangle,
   RefreshCw,
+  Wallet,
 } from "lucide-react";
 import PaymentFlow from "@/components/PaymentFlow";
 
@@ -138,24 +139,31 @@ export default function MemberPage() {
   return (
     <div className="min-h-screen pb-24">
       {/* Hero Banner */}
-      <div className="bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 text-white rounded-b-3xl px-5 pt-6 pb-6 shadow-md">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              เงินห้องของเรา
-            </h1>
-            <p className="text-xs text-indigo-100 mt-0.5">
-              เช็คยอดค้าง · สแกนจ่าย · แนบสลิปได้ทันที
-            </p>
+      <div className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 text-white rounded-b-[28px] px-5 pt-6 pb-7 shadow-[0_10px_28px_rgba(79,70,229,0.20)]">
+        <div className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-white/15 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-14 -left-8 w-36 h-36 rounded-full bg-violet-300/20 blur-2xl" />
+        <div className="relative flex items-center justify-between mb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 backdrop-blur-md flex items-center justify-center shadow-inner shrink-0">
+              <Wallet size={19} className="text-white" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight leading-tight">
+                เงินห้องของเรา
+              </h1>
+              <p className="text-[11px] text-indigo-100/95 mt-0.5">
+                เช็คยอดค้าง · สแกนจ่าย · แนบสลิปได้ทันที
+              </p>
+            </div>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-medium">
+          <span className="px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[11px] font-semibold shadow-xs">
             {activeStudents.length} คน
           </span>
         </div>
 
         {/* Active Round Summary Card */}
         {isLoading ? (
-          <div className="bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-3.5 animate-pulse space-y-2.5">
+          <div className="relative bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-3.5 animate-pulse space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="h-3 w-24 bg-white/25 rounded-full" />
               <div className="h-5 w-16 bg-white/30 rounded-full" />
@@ -170,12 +178,12 @@ export default function MemberPage() {
             </div>
           </div>
         ) : primaryOpenRound && primaryStats ? (
-          <div className="bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-3.5">
+          <div className="relative bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl p-3.5 shadow-inner">
             <div className="flex items-center justify-between mb-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-100">
                 <Sparkles size={12} /> กำลังเปิดรับชำระ
               </span>
-              <span className="text-xs font-bold bg-white text-indigo-600 px-2 py-0.5 rounded-full">
+              <span className="text-xs font-bold bg-white text-indigo-600 px-2.5 py-0.5 rounded-full shadow-xs">
                 {formatCurrency(primaryOpenRound.amount)} ฿/คน
               </span>
             </div>
@@ -194,31 +202,34 @@ export default function MemberPage() {
             </div>
           </div>
         ) : (
-          <div className="bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-3.5 text-center">
-            <p className="text-sm font-medium">ไม่มีรอบเก็บเงินที่เปิดอยู่ในขณะนี้ 🎉</p>
+          <div className="relative bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl p-3.5 text-center">
+            <p className="text-sm font-medium inline-flex items-center gap-1.5 justify-center">
+              <CheckCircle2 size={15} className="text-emerald-300" />
+              ไม่มีรอบเก็บเงินที่เปิดอยู่ในขณะนี้
+            </p>
           </div>
         )}
       </div>
 
       {/* 3-Step Quick Guide */}
-      <div className="px-4 -mt-3">
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm px-3 py-2.5 flex items-center justify-between text-[11px] font-medium text-slate-600">
+      <div className="px-4 -mt-3.5 relative z-10">
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200/80 shadow-[0_6px_20px_rgba(15,23,42,0.06)] px-3.5 py-2.5 flex items-center justify-between text-[11px] font-medium text-slate-600">
           <div className="flex items-center gap-1.5">
-            <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-600 font-bold flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-600 font-bold flex items-center justify-center text-[10px]">
               1
             </span>
             <span>เลือกชื่อ</span>
           </div>
-          <span className="text-slate-300">→</span>
+          <ChevronRight size={13} className="text-slate-300" />
           <div className="flex items-center gap-1.5">
-            <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-600 font-bold flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-600 font-bold flex items-center justify-center text-[10px]">
               2
             </span>
             <span>สแกน QR โอน</span>
           </div>
-          <span className="text-slate-300">→</span>
+          <ChevronRight size={13} className="text-slate-300" />
           <div className="flex items-center gap-1.5">
-            <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-600 font-bold flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-600 font-bold flex items-center justify-center text-[10px]">
               3
             </span>
             <span>แนบสลิป</span>
@@ -268,8 +279,8 @@ export default function MemberPage() {
               onClick={() => setFilter(chip.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
                 filter === chip.id
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-[0_2px_8px_rgba(79,70,229,0.25)]"
+                  : "bg-white border border-slate-200/90 text-slate-600 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
               }`}
             >
               {chip.label}
@@ -318,21 +329,21 @@ export default function MemberPage() {
               <button
                 key={s.id}
                 onClick={() => setSelectedStudentId(s.id)}
-                className={`w-full text-left bg-white border rounded-2xl p-3 hover:shadow-sm transition-all active:scale-[0.99] flex items-center gap-3 ${
+                className={`w-full text-left bg-white border rounded-2xl p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:shadow-[0_6px_18px_rgba(79,70,229,0.08)] transition-all active:scale-[0.99] flex items-center gap-3 ${
                   unpaid.length > 0 && latestRejected
-                    ? "border-orange-200 hover:border-orange-300 bg-orange-50/20"
-                    : "border-slate-200/80 hover:border-indigo-300"
+                    ? "border-orange-200 hover:border-orange-300 bg-orange-50/25"
+                    : "border-slate-200/75 hover:border-indigo-300"
                 }`}
               >
                 <div
-                  className={`w-10 h-10 rounded-xl font-bold text-sm flex items-center justify-center shrink-0 ${
+                  className={`w-10 h-10 rounded-xl font-bold text-sm flex items-center justify-center shrink-0 border ${
                     unpaid.length > 0 && latestRejected
-                      ? "bg-orange-100 text-orange-700"
+                      ? "bg-orange-50 border-orange-200/80 text-orange-700"
                       : unpaid.length > 0
-                      ? "bg-indigo-50 text-indigo-600"
+                      ? "bg-indigo-50/90 border-indigo-100 text-indigo-600"
                       : hasPending
-                      ? "bg-amber-50 text-amber-600"
-                      : "bg-emerald-50 text-emerald-600"
+                      ? "bg-amber-50 border-amber-200/70 text-amber-600"
+                      : "bg-emerald-50 border-emerald-200/70 text-emerald-600"
                   }`}
                 >
                   {s.studentNo}

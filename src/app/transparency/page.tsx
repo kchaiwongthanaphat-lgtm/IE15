@@ -243,18 +243,25 @@ export default function TransparencyPage() {
   return (
     <div className="min-h-screen pb-24">
       {/* Hero Balance Card */}
-      <div className="bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 text-white rounded-b-3xl px-5 pt-6 pb-6 shadow-md">
-        <div className="flex items-start justify-between gap-2 mb-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">📊 สรุปรวม</h1>
-            <p className="text-xs text-indigo-100 mt-0.5">
-              เช็คสถานะการจ่ายเงินและรายรับ-รายจ่ายของห้อง
-            </p>
+      <div className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 text-white rounded-b-[28px] px-5 pt-6 pb-6 shadow-[0_10px_28px_rgba(79,70,229,0.20)]">
+        <div className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-white/15 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-14 -left-8 w-36 h-36 rounded-full bg-violet-300/20 blur-2xl" />
+        <div className="relative flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 backdrop-blur-md flex items-center justify-center shadow-inner shrink-0">
+              <BarChart3 size={19} className="text-white" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight leading-tight">สรุปรวม</h1>
+              <p className="text-[11px] text-indigo-100/95 mt-0.5">
+                เช็คสถานะการจ่ายเงินและรายรับ-รายจ่ายของห้อง
+              </p>
+            </div>
           </div>
           <button
             onClick={() => void handleRefresh()}
             disabled={isRefreshing || isLoading}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-medium transition-colors disabled:opacity-60 shrink-0"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 backdrop-blur-md text-[11px] font-semibold transition-colors disabled:opacity-60 shrink-0"
             title="อัปเดตข้อมูลล่าสุด"
           >
             <RefreshCw size={12} className={isRefreshing ? "animate-spin" : ""} />
@@ -262,7 +269,7 @@ export default function TransparencyPage() {
           </button>
         </div>
 
-        <div className="bg-white/15 backdrop-blur-md border border-white/20 rounded-2xl p-4">
+        <div className="relative bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl p-4 shadow-inner">
           <div className="flex items-center justify-between text-xs text-indigo-100 mb-1">
             <span className="inline-flex items-center gap-1.5">
               <Wallet size={14} />
