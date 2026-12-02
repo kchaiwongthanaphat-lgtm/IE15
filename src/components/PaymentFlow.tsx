@@ -53,6 +53,7 @@ export default function PaymentFlow({
   const [isScanning, setIsScanning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [doneAutoApproved, setDoneAutoApproved] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
   const [generatedQrUrl, setGeneratedQrUrl] = useState<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -168,6 +169,7 @@ export default function PaymentFlow({
       });
 
       if (result.success) {
+        setDoneAutoApproved(Boolean(result.autoApproved));
         setStep("done");
       } else {
         setSubmitError(result.error || "เกิดข้อผิดพลาด");
@@ -184,16 +186,32 @@ export default function PaymentFlow({
           <div className="w-20 h-20 mx-auto rounded-full bg-emerald-100 flex items-center justify-center mb-4">
             <CheckCircle2 size={44} className="text-emerald-600" />
           </div>
-          <h2 className="text-xl font-bold text-slate-900 mb-1">ส่งสลิปเรียบร้อย!</h2>
+          <h2 className="text-xl font-bold text-slate-900 mb-1">
+            {doneAutoApproved ? "ตรวจสลิปผ่าน & ชำระเงินสำเร็จ!" : "ส่งสลิปเรียบร้อย!"}
+          </h2>
           <p className="text-sm text-slate-500 mb-4">
             {student.firstName} {student.lastName} ({student.nickname}) · ยอด {formatCurrency(totalAmount)} ฿
           </p>
-          <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200 px-4 py-2 rounded-2xl mb-6">
-            <span className="text-xs text-amber-800 font-medium">สถานะตอนนี้:</span>
-            <StatusBadge status="pending" />
+          <div
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-2xl mb-6 border ${
+              doneAutoApproved
+                ? "bg-emerald-50 border-emerald-200"
+                : "bg-amber-50 border-amber-200"
+            }`}
+          >
+            <span
+              className={`text-xs font-medium ${
+                doneAutoApproved ? "text-emerald-800" : "text-amber-800"
+              }`}
+            >
+              สถานะตอนนี้:
+            </span>
+            <StatusBadge status={doneAutoApproved ? "approved" : "pending"} />
           </div>
           <p className="text-xs text-slate-400 leading-relaxed mb-6">
-            เหรัญญิกจะตรวจสอบสลิปและกดอนุมัติให้เร็วที่สุด สามารถเช็คสถานะได้ที่หน้าสรุปรวม
+            {doneAutoApproved
+              ? "ระบบตรวจสอบยอดเงินและบัญชีผู้รับกับธนาคารตรงกันแล้ว และอัปเดตสถานะเป็นจ่ายครบเรียบร้อย"
+              : "เหรัญญิกจะตรวจสอบสลิปและกดอนุมัติให้เร็วที่สุด สามารถเช็คสถานะได้ที่หน้าสรุปรวม"}
           </p>
           <button
             onClick={onBack}

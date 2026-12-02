@@ -18,6 +18,8 @@ import {
   AccountSettings,
   PaymentStatus,
   QrStatus,
+  SlipOkStatus,
+  SlipOkConfig,
   HistoricalLedgerEntry,
 } from "@/types";
 import { supabase } from "@/lib/supabase";
@@ -56,6 +58,12 @@ interface DbPaymentRow {
   qr_status: QrStatus;
   detected_bank: string | null;
   detected_amount: number | string | null;
+  slipok_status: SlipOkStatus | null;
+  slipok_receiver_name: string | null;
+  slipok_receiver_account: string | null;
+  slipok_sender_name: string | null;
+  slipok_message: string | null;
+  slipok_checked_at: string | null;
   status: PaymentStatus;
   reject_reason: string | null;
   method: "transfer" | "cash";
@@ -91,6 +99,9 @@ interface DbSettingsRow {
   account_number: string;
   promptpay_id: string;
   qr_image_url: string;
+  slipok_enabled: boolean | null;
+  slipok_auto_approve: boolean | null;
+  slipok_quota_exhausted_month: string | null;
 }
 
 function mapStudent(r: DbStudentRow): Student {
@@ -134,6 +145,25 @@ function normalizeRpcPayment(r: Record<string, unknown>): Payment {
     qrStatus: (r.qrStatus as Payment["qrStatus"]) ?? "unreadable",
     detectedBank: typeof r.detectedBank === "string" && r.detectedBank ? r.detectedBank : undefined,
     detectedAmount: detectedAmt,
+    slipokStatus: (typeof r.slipokStatus === "string" && r.slipokStatus
+      ? r.slipokStatus
+      : undefined) as SlipOkStatus | undefined,
+    slipokReceiverName:
+      typeof r.slipokReceiverName === "string" && r.slipokReceiverName
+        ? r.slipokReceiverName
+        : undefined,
+    slipokReceiverAccount:
+      typeof r.slipokReceiverAccount === "string" && r.slipokReceiverAccount
+        ? r.slipokReceiverAccount
+        : undefined,
+    slipokSenderName:
+      typeof r.slipokSenderName === "string" && r.slipokSenderName
+        ? r.slipokSenderName
+        : undefined,
+    slipokMessage:
+      typeof r.slipokMessage === "string" && r.slipokMessage ? r.slipokMessage : undefined,
+    slipokCheckedAt:
+      typeof r.slipokCheckedAt === "string" && r.slipokCheckedAt ? r.slipokCheckedAt : undefined,
     status: (r.status as Payment["status"]) ?? "pending",
     rejectReason: typeof r.rejectReason === "string" && r.rejectReason ? r.rejectReason : undefined,
     method: (r.method as Payment["method"]) ?? "transfer",
@@ -156,6 +186,12 @@ function mapPayment(r: DbPaymentRow): Payment {
       r.detected_amount != null && Number(r.detected_amount) > 0
         ? Number(r.detected_amount)
         : undefined,
+    slipokStatus: r.slipok_status ?? undefined,
+    slipokReceiverName: r.slipok_receiver_name ?? undefined,
+    slipokReceiverAccount: r.slipok_receiver_account ?? undefined,
+    slipokSenderName: r.slipok_sender_name ?? undefined,
+    slipokMessage: r.slipok_message ?? undefined,
+    slipokCheckedAt: r.slipok_checked_at ?? undefined,
     status: r.status,
     rejectReason: r.reject_reason ?? undefined,
     method: r.method,
@@ -195,6 +231,12 @@ interface ActionResult {
   error?: string;
 }
 
+interface SubmitPaymentResult extends ActionResult {
+  autoApproved?: boolean;
+  slipokStatus?: string;
+  slipokMessage?: string;
+}
+
 interface AppActions {
   refreshData: () => Promise<void>;
   submitPayment: (p: {
@@ -207,7 +249,7 @@ interface AppActions {
     qrStatus: QrStatus;
     detectedBank?: string;
     detectedAmount?: number;
-  }) => Promise<ActionResult>;
+  }) => Promise<SubmitPaymentResult>;
   approvePayment: (paymentId: string) => Promise<ActionResult>;
   rejectPayment: (paymentId: string, reason: string) => Promise<ActionResult>;
   revertPayment: (paymentId: string) => Promise<ActionResult>;
@@ -247,6 +289,17 @@ interface AppActions {
   updateSettings: (
     s: Partial<AccountSettings> & { newPasscode?: string }
   ) => Promise<ActionResult>;
+  getSlipOkConfig: () => Promise<SlipOkConfig | null>;
+  saveSlipOkConfig: (cfg: {
+    enabled: boolean;
+    autoApprove: boolean;
+    branchId?: string;
+    apiKey?: string;
+    resetQuota?: boolean;
+  }) => Promise<ActionResult & { config?: SlipOkConfig }>;
+  verifySlipWithSlipOk: (
+    paymentId: string
+  ) => Promise<ActionResult & { slipokStatus?: string; autoApproved?: boolean; message?: string }>;
   loginAdmin: (passcode: string) => Promise<boolean>;
   logoutAdmin: () => void;
   getStudentPaymentStatus: (studentId: string, roundId: string) => PaymentStatus | "unpaid";
@@ -363,7 +416,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         supabase
           .from("payments")
           .select(
-            "id, student_id, round_ids, total_amount, trans_ref, qr_status, detected_bank, detected_amount, status, reject_reason, method, is_historical, paid_at, reviewed_at"
+            "id, student_id, round_ids, total_amount, trans_ref, qr_status, detected_bank, detected_amount, slipok_status, slipok_receiver_name, slipok_receiver_account, slipok_sender_name, slipok_message, slipok_checked_at, status, reject_reason, method, is_historical, paid_at, reviewed_at"
           )
           .order("paid_at", { ascending: false }),
         supabase
@@ -378,7 +431,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           .order("date", { ascending: false }),
         supabase
           .from("account_settings")
-          .select("bank_name, account_name, account_number, promptpay_id, qr_image_url")
+          .select(
+            "bank_name, account_name, account_number, promptpay_id, qr_image_url, slipok_enabled, slipok_auto_approve, slipok_quota_exhausted_month"
+          )
           .eq("id", 1)
           .maybeSingle(),
         supabase.rpc("is_default_passcode"),
@@ -412,6 +467,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           accountNumber: s.account_number,
           promptpayId: s.promptpay_id,
           qrImageUrl: s.qr_image_url || "",
+          slipokEnabled: Boolean(s.slipok_enabled),
+          slipokAutoApprove: Boolean(s.slipok_auto_approve),
+          slipokQuotaExhaustedMonth: s.slipok_quota_exhausted_month ?? null,
         });
       }
 
@@ -519,7 +577,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const submitPayment = useCallback(
-    async (p: Parameters<AppActions["submitPayment"]>[0]): Promise<ActionResult> => {
+    async (p: Parameters<AppActions["submitPayment"]>[0]): Promise<SubmitPaymentResult> => {
       const { data, error } = await supabase.rpc("submit_payment", {
         p_student_id: p.studentId,
         p_round_ids: p.roundIds,
@@ -535,15 +593,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return { success: false, error: "ไม่สามารถบันทึกสลิปได้ กรุณาลองใหม่อีกครั้ง" };
       }
 
-      const res = data as { success?: boolean; error?: string } | null;
+      const res = data as { success?: boolean; error?: string; id?: string } | null;
       if (!res?.success) {
         return { success: false, error: res?.error || "เกิดข้อผิดพลาดในการส่งสลิป" };
       }
 
+      let autoApproved = false;
+      let slipokStatus: string | undefined;
+      let slipokMessage: string | undefined;
+
+      // Attempt automatic verification via SlipOK Edge Function (silent fallback to manual queue if disabled/quota full)
+      if (settings.slipokEnabled && res.id) {
+        try {
+          const { data: fnData } = await supabase.functions.invoke("verify-slip", {
+            body: { paymentId: res.id },
+          });
+          if (fnData && typeof fnData === "object") {
+            const verifyRes = fnData as {
+              autoApproved?: boolean;
+              slipokStatus?: string;
+              message?: string;
+            };
+            autoApproved = Boolean(verifyRes.autoApproved);
+            slipokStatus = verifyRes.slipokStatus;
+            slipokMessage = verifyRes.message;
+          }
+        } catch {
+          /* Ignore Edge Function failure; falls back cleanly to manual admin verification */
+        }
+      }
+
       await refreshData();
-      return { success: true };
+      return { success: true, autoApproved, slipokStatus, slipokMessage };
     },
-    [refreshData]
+    [refreshData, settings.slipokEnabled]
   );
 
   const runAdminRpc = useCallback(
@@ -770,6 +853,80 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [runAdminRpc, settings, refreshData]
   );
 
+  const getSlipOkConfig = useCallback(async (): Promise<SlipOkConfig | null> => {
+    const passcode = adminPasscodeRef.current;
+    if (!passcode) return null;
+    const { data, error } = await supabase.rpc("admin_get_slipok_config", {
+      p_passcode: passcode,
+    });
+    if (error || !data) return null;
+    return data as SlipOkConfig;
+  }, []);
+
+  const saveSlipOkConfig = useCallback(
+    async (cfg: {
+      enabled: boolean;
+      autoApprove: boolean;
+      branchId?: string;
+      apiKey?: string;
+      resetQuota?: boolean;
+    }): Promise<ActionResult & { config?: SlipOkConfig }> => {
+      const passcode = adminPasscodeRef.current;
+      if (!passcode) {
+        return { success: false, error: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+      }
+      const { data, error } = await supabase.rpc("admin_save_slipok_config", {
+        p_passcode: passcode,
+        p_enabled: cfg.enabled,
+        p_auto_approve: cfg.autoApprove,
+        p_branch_id: cfg.branchId ?? null,
+        p_api_key: cfg.apiKey ?? null,
+        p_reset_quota: cfg.resetQuota ?? false,
+      });
+      if (error) {
+        return { success: false, error: error.message || "บันทึกการตั้งค่า SlipOK ไม่สำเร็จ" };
+      }
+      await refreshData();
+      return { success: true, config: data as SlipOkConfig };
+    },
+    [refreshData]
+  );
+
+  const verifySlipWithSlipOk = useCallback(
+    async (
+      paymentId: string
+    ): Promise<ActionResult & { slipokStatus?: string; autoApproved?: boolean; message?: string }> => {
+      const passcode = adminPasscodeRef.current;
+      if (!passcode) {
+        return { success: false, error: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+      }
+      const { data, error } = await supabase.functions.invoke("verify-slip", {
+        body: { paymentId, passcode, force: true },
+      });
+      if (error) {
+        return { success: false, error: error.message || "เรียก SlipOK ไม่สำเร็จ" };
+      }
+      const fnRes = (data || {}) as {
+        ok?: boolean;
+        slipokStatus?: string;
+        autoApproved?: boolean;
+        message?: string;
+        error?: string;
+      };
+      await refreshData();
+      if (fnRes.error === "UNAUTHORIZED") {
+        return { success: false, error: "รหัสผ่านแอดมินไม่ถูกต้อง" };
+      }
+      return {
+        success: true,
+        slipokStatus: fnRes.slipokStatus,
+        autoApproved: fnRes.autoApproved,
+        message: fnRes.message,
+      };
+    },
+    [refreshData]
+  );
+
   const loginAdmin = useCallback(
     async (passcode: string): Promise<boolean> => {
       const trimmed = passcode.trim();
@@ -983,6 +1140,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addLedgerEntry,
       removeLedgerEntry,
       updateSettings,
+      getSlipOkConfig,
+      saveSlipOkConfig,
+      verifySlipWithSlipOk,
       loginAdmin,
       logoutAdmin,
       getStudentPaymentStatus,
@@ -1029,6 +1189,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addLedgerEntry,
       removeLedgerEntry,
       updateSettings,
+      getSlipOkConfig,
+      saveSlipOkConfig,
+      verifySlipWithSlipOk,
       loginAdmin,
       logoutAdmin,
       getStudentPaymentStatus,

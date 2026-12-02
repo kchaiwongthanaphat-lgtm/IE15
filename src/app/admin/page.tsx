@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef, useMemo, useEffect } from "react";
 import Card from "@/components/Card";
 import { useApp } from "@/store/AppContext";
-import { AccountSettings } from "@/types";
+import { AccountSettings, SlipOkConfig } from "@/types";
 import { formatCurrency, formatThaiDate, formatThaiDateTime } from "@/lib/promptpay";
 import { compressImageDataUrl } from "@/lib/image";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -41,6 +41,9 @@ import {
   RotateCcw,
   History,
   ShieldCheck,
+  Sparkles,
+  RefreshCw,
+  KeyRound,
 } from "lucide-react";
 
 type Tab = "queue" | "rounds" | "members" | "expenses" | "settings";
@@ -210,6 +213,258 @@ function SettingsPanel({
   );
 }
 
+function SlipOkSettingsCard({
+  onLoad,
+  onSave,
+}: {
+  onLoad: () => Promise<SlipOkConfig | null>;
+  onSave: (cfg: {
+    enabled: boolean;
+    autoApprove: boolean;
+    branchId?: string;
+    apiKey?: string;
+    resetQuota?: boolean;
+  }) => Promise<{ success: boolean; error?: string; config?: SlipOkConfig }>;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [enabled, setEnabled] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(false);
+  const [branchId, setBranchId] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [hasApiKey, setHasApiKey] = useState(false);
+  const [quotaExhaustedMonth, setQuotaExhaustedMonth] = useState<string | null>(null);
+  const [currentMonthBkk, setCurrentMonthBkk] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    const monthNow = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Bangkok",
+      year: "numeric",
+      month: "2-digit",
+    })
+      .format(new Date())
+      .slice(0, 7);
+
+    void onLoad().then((cfg) => {
+      if (cancelled) return;
+      setCurrentMonthBkk(monthNow);
+      if (cfg) {
+        setEnabled(cfg.enabled);
+        setAutoApprove(cfg.autoApprove);
+        setBranchId(cfg.branchId || "");
+        setHasApiKey(cfg.hasApiKey);
+        setQuotaExhaustedMonth(cfg.quotaExhaustedMonth);
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [onLoad]);
+
+  const isQuotaFullThisMonth =
+    Boolean(quotaExhaustedMonth) &&
+    Boolean(currentMonthBkk) &&
+    quotaExhaustedMonth === currentMonthBkk;
+
+  const handleSave = async (resetQuota = false) => {
+    setSaving(true);
+    setErrMsg("");
+    setSavedMsg("");
+    const res = await onSave({
+      enabled,
+      autoApprove,
+      branchId,
+      apiKey: apiKey.trim() || undefined,
+      resetQuota,
+    });
+    setSaving(false);
+    if (!res.success) {
+      setErrMsg(res.error || "บันทึกไม่สำเร็จ");
+      return;
+    }
+    if (res.config) {
+      setEnabled(res.config.enabled);
+      setAutoApprove(res.config.autoApprove);
+      setBranchId(res.config.branchId || "");
+      setHasApiKey(res.config.hasApiKey);
+      setQuotaExhaustedMonth(res.config.quotaExhaustedMonth);
+    }
+    setApiKey("");
+    setSavedMsg(resetQuota ? "รีเซ็ตสถานะโควตาเรียบร้อยแล้ว" : "บันทึกการตั้งค่า SlipOK แล้ว!");
+    setTimeout(() => setSavedMsg(""), 2500);
+  };
+
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <span className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+            <Sparkles size={16} />
+          </span>
+          <div>
+            <div className="text-sm font-bold text-slate-800">ตรวจสลิปอัตโนมัติ (SlipOK)</div>
+            <div className="text-[11px] text-slate-400">
+              แพ็กเกจฟรี 100 สลิป/เดือน · สลับตรวจตาเปล่าอัตโนมัติเมื่อเต็มโควตา
+            </div>
+          </div>
+        </div>
+        {!loading && (
+          <span
+            className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
+              !enabled
+                ? "bg-slate-100 text-slate-500"
+                : isQuotaFullThisMonth
+                ? "bg-amber-100 text-amber-800"
+                : branchId && hasApiKey
+                ? "bg-emerald-100 text-emerald-700"
+                : "bg-amber-50 text-amber-700"
+            }`}
+          >
+            {!enabled
+              ? "ปิดอยู่"
+              : isQuotaFullThisMonth
+              ? "เกินโควตาเดือนนี้"
+              : branchId && hasApiKey
+              ? "พร้อมใช้งาน"
+              : "รอใส่คีย์"}
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="py-6 flex items-center justify-center text-xs text-slate-400 gap-2">
+          <Loader2 size={15} className="animate-spin" /> กำลังโหลดการตั้งค่า SlipOK...
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {isQuotaFullThisMonth && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 space-y-2">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle size={14} className="shrink-0" />
+                โควตา SlipOK เดือนนี้ครบแล้ว — ระบบกำลังสลับไปตรวจด้วยตาเปล่าอัตโนมัติ
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSave(true)}
+                disabled={saving}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-800 font-semibold text-[11px] hover:bg-amber-100/50"
+              >
+                <RefreshCw size={11} /> รีเซ็ตสถานะเพื่อลองเรียก SlipOK ใหม่
+              </button>
+            </div>
+          )}
+
+          {/* Toggle Enable */}
+          <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70 cursor-pointer">
+            <div>
+              <div className="text-xs font-bold text-slate-800">เปิดใช้งาน SlipOK ตรวจสลิป</div>
+              <div className="text-[11px] text-slate-500">
+                ตรวจยอดเงินจริง + ชื่อบัญชีผู้รับ + สลิปซ้ำกับธนาคารทันทีที่เพื่อนส่ง
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="w-4 h-4 accent-indigo-600 rounded shrink-0"
+            />
+          </label>
+
+          {/* Toggle Auto-Approve */}
+          <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70 cursor-pointer">
+            <div>
+              <div className="text-xs font-bold text-slate-800">
+                อนุมัติอัตโนมัติเมื่อตรงทุกเงื่อนไข
+              </div>
+              <div className="text-[11px] text-slate-500">
+                อนุมัติทันทีเฉพาะใบที่ยอดตรงและชื่อ/เลขบัญชีผู้รับตรงกับห้องเท่านั้น
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoApprove}
+              onChange={(e) => setAutoApprove(e.target.checked)}
+              className="w-4 h-4 accent-emerald-600 rounded shrink-0"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 gap-2.5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                SlipOK Branch ID
+              </label>
+              <input
+                type="text"
+                placeholder="เช่น 12345"
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center justify-between">
+                <span>SlipOK API Key (x-authorization)</span>
+                {hasApiKey && (
+                  <span className="text-[11px] text-emerald-600 font-semibold inline-flex items-center gap-1">
+                    <KeyRound size={11} /> บันทึกไว้แล้ว
+                  </span>
+                )}
+              </label>
+              <input
+                type="password"
+                placeholder={
+                  hasApiKey
+                    ? "•••••••• (เว้นว่างไว้หากใช้คีย์เดิม)"
+                    : "วาง API Key จากหน้า Dashboard ของ SlipOK"
+                }
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+          </div>
+
+          <div className="text-[11px] text-slate-500 bg-indigo-50/50 border border-indigo-100 rounded-xl p-2.5 leading-relaxed">
+            วิธีตั้งค่า: สมัครแพ็กเกจฟรี (OK Basic 100 สลิป/เดือน) ที่{" "}
+            <span className="font-semibold text-indigo-700">slipok.com</span> → สร้างสาขาแบบ{" "}
+            <span className="font-semibold">API / LINE</span> → นำ{" "}
+            <span className="font-mono">Branch ID</span> และ{" "}
+            <span className="font-mono">API Key</span> มากรอกด้านบน (ระบบเก็บรหัสไว้ฝั่งเซิร์ฟเวอร์อย่างปลอดภัย)
+          </div>
+
+          {errMsg && <p className="text-xs text-rose-600 font-medium">{errMsg}</p>}
+          {savedMsg && (
+            <p className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
+              <CheckCircle2 size={14} /> {savedMsg}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleSave(false)}
+            disabled={saving}
+            className="w-full py-3 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl text-sm font-semibold hover:opacity-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 shadow-xs"
+          >
+            {saving ? (
+              <>
+                <Loader2 size={16} className="animate-spin" /> กำลังบันทึก...
+              </>
+            ) : (
+              "บันทึกการตั้งค่า SlipOK"
+            )}
+          </button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function AdminPage() {
   const app = useApp();
   const {
@@ -245,6 +500,9 @@ export default function AdminPage() {
     addLedgerEntry,
     removeLedgerEntry,
     updateSettings,
+    getSlipOkConfig,
+    saveSlipOkConfig,
+    verifySlipWithSlipOk,
     generateLineSummary,
     getStudentPaymentStatus,
   } = app;
@@ -277,6 +535,19 @@ export default function AdminPage() {
   // Approval history UI
   const [showHistory, setShowHistory] = useState(true);
   const [confirmRevertId, setConfirmRevertId] = useState<string | null>(null);
+  const [currentMonthBkk, setCurrentMonthBkk] = useState("");
+
+  useEffect(() => {
+    const m = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Bangkok",
+      year: "numeric",
+      month: "2-digit",
+    })
+      .format(new Date())
+      .slice(0, 7);
+    const id = setTimeout(() => setCurrentMonthBkk(m), 0);
+    return () => clearTimeout(id);
+  }, []);
 
   // Cash payment
   const [cashRoundId, setCashRoundId] = useState("");
@@ -541,10 +812,30 @@ export default function AdminPage() {
             <AlertTriangle size={15} /> {errorToast}
           </div>
         )}
+        {roundToast && (
+          <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-2xl flex items-center gap-2">
+            <CheckCircle2 size={15} /> {roundToast}
+          </div>
+        )}
 
         {/* ========== TAB 1: APPROVAL QUEUE ========== */}
         {activeTab === "queue" && (
           <>
+            {settings.slipokEnabled &&
+              settings.slipokQuotaExhaustedMonth &&
+              currentMonthBkk &&
+              settings.slipokQuotaExhaustedMonth === currentMonthBkk && (
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
+                  <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">โควตา SlipOK เดือนนี้เต็มแล้ว</div>
+                    <div className="text-amber-800 mt-0.5">
+                      ระบบสลับกลับมาโหมดตรวจสลิปด้วยตาเปล่าให้อัตโนมัติ และจะเริ่มใช้ SlipOK ใหม่อัตโนมัติในเดือนถัดไป
+                    </div>
+                  </div>
+                </div>
+              )}
+
             {pendingPayments.length === 0 ? (
               <Card className="text-center py-12">
                 <div className="w-16 h-16 mx-auto rounded-full bg-emerald-50 flex items-center justify-center mb-3">
@@ -621,6 +912,70 @@ export default function AdminPage() {
                             </span>
                           </div>
                         )}
+
+                      {/* SlipOK Verification Result */}
+                      {p.slipokStatus && (
+                        <div
+                          className={`text-xs p-2.5 rounded-xl border space-y-1 ${
+                            p.slipokStatus === "verified_match"
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                              : p.slipokStatus === "amount_mismatch" ||
+                                p.slipokStatus === "receiver_mismatch" ||
+                                p.slipokStatus === "duplicate"
+                              ? "bg-rose-50 border-rose-200 text-rose-800"
+                              : "bg-amber-50 border-amber-200 text-amber-800"
+                          }`}
+                        >
+                          <div className="font-semibold flex items-center gap-1.5">
+                            {p.slipokStatus === "verified_match" ? (
+                              <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
+                            ) : (
+                              <AlertTriangle size={14} className="shrink-0" />
+                            )}
+                            <span>{p.slipokMessage || "ตรวจสอบผ่าน SlipOK แล้ว"}</span>
+                          </div>
+                          {(p.slipokReceiverName || p.slipokReceiverAccount || p.slipokSenderName) && (
+                            <div className="text-[11px] opacity-90 pl-5 space-y-0.5">
+                              {p.slipokReceiverName && (
+                                <div>
+                                  ผู้รับ: <span className="font-semibold">{p.slipokReceiverName}</span>
+                                  {p.slipokReceiverAccount ? ` (${p.slipokReceiverAccount})` : ""}
+                                </div>
+                              )}
+                              {p.slipokSenderName && <div>ผู้โอน: {p.slipokSenderName}</div>}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {settings.slipokEnabled && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={busyKey === `slipok-${p.id}`}
+                            onClick={async () => {
+                              setBusyKey(`slipok-${p.id}`);
+                              const res = await verifySlipWithSlipOk(p.id);
+                              setBusyKey(null);
+                              if (!res.success) {
+                                showError(res.error || "ตรวจผ่าน SlipOK ไม่สำเร็จ");
+                              } else if (res.autoApproved) {
+                                showToast("SlipOK ยืนยันตรงทุกเงื่อนไข — อนุมัติยอดอัตโนมัติแล้ว");
+                              } else if (res.message) {
+                                showToast(res.message);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                          >
+                            {busyKey === `slipok-${p.id}` ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <Sparkles size={12} />
+                            )}
+                            {p.slipokStatus ? "เช็ก SlipOK อีกครั้ง" : "เช็กผ่าน SlipOK"}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {p.slipUrl && (
@@ -880,12 +1235,6 @@ export default function AdminPage() {
                 <Banknote size={16} /> รับเงินสดหน้าห้อง
               </button>
             </div>
-
-            {roundToast && (
-              <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-2xl flex items-center gap-2">
-                <CheckCircle2 size={15} /> {roundToast}
-              </div>
-            )}
 
             {/* Panel 1: Create Round */}
             {openRoundPanel === "create" && (
@@ -1981,6 +2330,11 @@ export default function AdminPage() {
               key={JSON.stringify(settings)}
               settings={settings}
               onSave={updateSettings}
+            />
+
+            <SlipOkSettingsCard
+              onLoad={getSlipOkConfig}
+              onSave={saveSlipOkConfig}
             />
 
             <Card>

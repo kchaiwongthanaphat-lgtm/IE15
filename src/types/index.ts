@@ -2,6 +2,15 @@ export type PaymentStatus = 'pending' | 'approved' | 'rejected';
 export type QrStatus = 'readable' | 'unreadable' | 'bypassed';
 export type PaymentMethod = 'transfer' | 'cash';
 export type RoundStatus = 'open' | 'closed';
+export type SlipOkStatus =
+  | 'verified_match'
+  | 'amount_mismatch'
+  | 'receiver_mismatch'
+  | 'duplicate'
+  | 'unreadable_qr'
+  | 'fallback_quota'
+  | 'fallback_error'
+  | 'skipped';
 
 export interface Student {
   id: string;
@@ -36,6 +45,12 @@ export interface Payment {
   qrStatus: QrStatus;
   detectedBank?: string;
   detectedAmount?: number;
+  slipokStatus?: SlipOkStatus;
+  slipokReceiverName?: string;
+  slipokReceiverAccount?: string;
+  slipokSenderName?: string;
+  slipokMessage?: string;
+  slipokCheckedAt?: string;
   status: PaymentStatus;
   rejectReason?: string;
   method: PaymentMethod;
@@ -71,4 +86,16 @@ export interface AccountSettings {
   accountNumber: string;
   promptpayId: string;
   qrImageUrl: string;
+  slipokEnabled?: boolean;
+  slipokAutoApprove?: boolean;
+  slipokQuotaExhaustedMonth?: string | null;
+}
+
+export interface SlipOkConfig {
+  configured: boolean;
+  branchId: string;
+  hasApiKey: boolean;
+  enabled: boolean;
+  autoApprove: boolean;
+  quotaExhaustedMonth: string | null;
 }
